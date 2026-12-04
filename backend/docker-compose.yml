@@ -1,0 +1,14 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    ports:
+      - "${HTTP_PORT}:${HTTP_PORT}"
+
+    env_file:
+      - .env
+
+    environment:
+      HTTP_HOST: "0.0.0.0"
