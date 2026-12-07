@@ -2,7 +2,7 @@
 
 -- Товары
 CREATE TABLE products (
-    id         UUID    PRIMARY KEY DEFAULT gen_random_uuid(),
+    id         UUID    PRIMARY KEY gen_random_uuid(),
     name       VARCHAR(200) NOT NULL CHECK (btrim(name) <> ''),
     -- статус хранения: на складе / выдано / в резерве
     status     TEXT         NOT NULL DEFAULT 'in_stock'
