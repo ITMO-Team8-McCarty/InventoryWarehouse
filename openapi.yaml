@@ -1,0 +1,349 @@
+openapi: 3.0.3
+info:
+  title: InventoryWarehouse API
+  version: 1.0.0
+  description: REST API системы складского учёта. Имена JSON-полей в snake_case.
+servers:
+  - url: /api
+tags:
+  - name: Products
+  - name: Operations
+  - name: Statuses
+paths:
+  /products:
+    get:
+      tags: [Products]
+      operationId: getProducts
+      summary: Получить список товаров с остатками
+      parameters:
+        - name: search
+          in: query
+          required: false
+          description: Регистронезависимый поиск по подстроке названия.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Список товаров (пустой список возвращается как []).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Products]
+      operationId: createProduct
+      summary: Создать товар с начальным остатком 0
+      description: Начальный статус — in_stock.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+      responses:
+        '201':
+          description: Товар создан.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /products/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    get:
+      tags: [Products]
+      operationId: getProduct
+      summary: Получить карточку товара и его операции
+      responses:
+        '200':
+          description: Карточка товара.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetails'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Products]
+      operationId: deleteProduct
+      summary: Удалить товар и связанные операции
+      responses:
+        '204':
+          description: Товар удалён. Тело ответа отсутствует.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /products/{id}/operations:
+    parameters:
+      - $ref: '#/components/parameters/ProductId'
+    post:
+      tags: [Operations]
+      operationId: createOperation
+      summary: Выполнить приход, расход или перемещение
+      description: Расход не может превышать остаток. Перемещение изменяет статус товара, но не остаток. Проверка остатка и запись выполняются атомарно.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOperationRequest'
+            examples:
+              income:
+                value: {type: income, quantity: 5}
+              outcome:
+                value: {type: outcome, quantity: 3}
+              move:
+                value: {type: move, to_status: issued}
+      responses:
+        '201':
+          description: Операция создана.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /operations:
+    get:
+      tags: [Operations]
+      operationId: getOperations
+      summary: Получить журнал операций
+      description: Новые операции идут первыми (по времени создания, затем по идентификатору; оба по убыванию).
+      responses:
+        '200':
+          description: Журнал операций.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Operation'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /statuses:
+    get:
+      tags: [Statuses]
+      operationId: getStatuses
+      summary: Получить доступные статусы товаров
+      responses:
+        '200':
+          description: Фиксированный список статусов товара в указанном порядке.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProductStatus'
+              example: [in_stock, issued, reserved]
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  parameters:
+    ProductId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+  schemas:
+    Id:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
+      description: Положительный целочисленный идентификатор.
+    ProductStatus:
+      type: string
+      enum: [in_stock, issued, reserved]
+    OperationType:
+      type: string
+      enum: [income, outcome, move]
+    ProductName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '\S'
+      example: Monitor
+    Quantity:
+      type: integer
+      format: int32
+      minimum: 1
+      maximum: 100000
+    Product:
+      type: object
+      required: [id, name, status, balance, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          $ref: '#/components/schemas/ProductName'
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        balance:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 9007199254740991
+          description: Сумма приходов минус сумма расходов. Вычисляется сервером.
+        created_at:
+          type: string
+          format: date-time
+          description: Время создания, установленное сервером, в формате RFC 3339 с нулевым смещением UTC (Z).
+      example:
+        id: 1
+        name: Monitor
+        status: in_stock
+        balance: 5
+        created_at: '2026-12-07T16:00:00Z'
+    ProductDetails:
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          required: [operations]
+          properties:
+            operations:
+              type: array
+              description: Операции товара, новые сверху. При отсутствии операций [].
+              items:
+                $ref: '#/components/schemas/Operation'
+    CreateProductRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          $ref: '#/components/schemas/ProductName'
+      example: {name: Monitor}
+    Operation:
+      type: object
+      required: [id, product_id, type, quantity, to_status, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        product_id:
+          $ref: '#/components/schemas/Id'
+        type:
+          $ref: '#/components/schemas/OperationType'
+        quantity:
+          type: integer
+          format: int32
+          nullable: true
+          minimum: 1
+          maximum: 100000
+          description: Для move равно null, для income/outcome обязательно число.
+        to_status:
+          type: string
+          nullable: true
+          enum: [in_stock, issued, reserved, null]
+          description: Для move новый статус, для income/outcome равно null.
+        created_at:
+          type: string
+          format: date-time
+          description: Время создания, установленное сервером, в формате RFC 3339 с нулевым смещением UTC (Z).
+      example:
+        id: 1
+        product_id: 1
+        type: income
+        quantity: 5
+        to_status: null
+        created_at: '2026-12-07T16:01:00Z'
+    StockOperationRequest:
+      type: object
+      additionalProperties: false
+      required: [type, quantity]
+      properties:
+        type:
+          type: string
+          enum: [income, outcome]
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+    MoveOperationRequest:
+      type: object
+      additionalProperties: false
+      required: [type, to_status]
+      properties:
+        type:
+          type: string
+          enum: [move]
+        to_status:
+          $ref: '#/components/schemas/ProductStatus'
+    CreateOperationRequest:
+      oneOf:
+        - $ref: '#/components/schemas/StockOperationRequest'
+        - $ref: '#/components/schemas/MoveOperationRequest'
+    ErrorCode:
+      type: string
+      enum: [validation_error, insufficient_stock, not_found, internal_error]
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, fields]
+          properties:
+            code:
+              $ref: '#/components/schemas/ErrorCode'
+            message:
+              type: string
+            fields:
+              type: array
+              description: Ошибки полей или пустой массив, если их нет.
+              items:
+                $ref: '#/components/schemas/FieldError'
+  responses:
+    BadRequest:
+      description: Некорректный запрос или недостаточный остаток (только для расхода).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: validation_error
+              message: Некорректные данные
+              fields:
+                - field: name
+                  message: Название не должно быть пустым
+    NotFound:
+      description: Товар не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: {code: not_found, message: Товар не найден, fields: []}
+    InternalError:
+      description: Внутренняя ошибка сервера без раскрытия технических деталей.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: {code: internal_error, message: Внутренняя ошибка сервера, fields: []}
