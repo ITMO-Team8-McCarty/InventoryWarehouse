@@ -2,7 +2,7 @@
 
 -- Товары
 CREATE TABLE products (
-    id         UUID    PRIMARY KEY gen_random_uuid(),
+    id         BIGSERIAL    PRIMARY KEY,
     name       VARCHAR(200) NOT NULL CHECK (btrim(name) <> ''),
     -- статус хранения: на складе / выдано / в резерве
     status     TEXT         NOT NULL DEFAULT 'in_stock'
@@ -13,7 +13,7 @@ CREATE TABLE products (
 -- Операции. Остаток товара здесь не хранится
 CREATE TABLE operations (
     id         BIGSERIAL    PRIMARY KEY,
-    product_id UUID       NOT NULL
+    product_id BIGINT       NOT NULL
                REFERENCES products(id) ON DELETE CASCADE,
     -- тип: приёмка / списание / перемещение
     type       TEXT         NOT NULL
