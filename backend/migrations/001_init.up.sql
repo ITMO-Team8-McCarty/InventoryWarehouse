@@ -1,4 +1,4 @@
--- InventarSklad: структура базы данных (PostgreSQL 14+)
+-- InventarSklad: начальная структура БД (PostgreSQL 14+)
 
 -- Товары
 CREATE TABLE products (
@@ -32,11 +32,12 @@ CREATE TABLE operations (
     )
 );
 
--- Индексы под частые запросы: операции товара и журнал по дате
+-- Индексы под частые запросы: операции товара и общий журнал по дате
 CREATE INDEX operations_product_idx ON operations (product_id, created_at DESC);
 CREATE INDEX operations_created_idx ON operations (created_at DESC, id DESC);
 
--- Текущие остатки: приёмка (+) минус списание (-), перемещения не влияют
+-- Товары с текущим остатком (для GET /api/products и GET /api/products/{id}).
+-- Приёмка (+) минус списание (-), перемещения на остаток не влияют.
 CREATE VIEW product_balances AS
 SELECT p.id,
        p.name,
@@ -49,3 +50,16 @@ SELECT p.id,
 FROM products p
 LEFT JOIN operations o ON o.product_id = p.id
 GROUP BY p.id;
+
+-- Журнал операций с названием товара (для GET /api/operations).
+-- Сортировку задаёт запрос: ORDER BY created_at DESC, id DESC
+CREATE VIEW operation_journal AS
+SELECT o.id,
+       o.product_id,
+       p.name AS product_name,
+       o.type,
+       o.quantity,
+       o.to_status,
+       o.created_at
+FROM operations o
+JOIN products p ON p.id = o.product_id;
