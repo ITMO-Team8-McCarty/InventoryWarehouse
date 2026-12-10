@@ -1,0 +1,20 @@
+package model
+
+import "time"
+
+type OperationType string
+
+const (
+	OperationTypeIncome  OperationType = "income"
+	OperationTypeOutcome OperationType = "outcome"
+	OperationTypeMove    OperationType = "move"
+)
+
+type Operation struct {
+	ID        int64          `json:"id"`
+	ProductID int64          `json:"product_id"`
+	Type      OperationType  `json:"type"`
+	Quantity  *int32         `json:"quantity"`
+	ToStatus  *ProductStatus `json:"to_status"`
+	CreatedAt time.Time      `json:"created_at"`
+}
