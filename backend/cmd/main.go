@@ -2,9 +2,9 @@ package main
 
 import (
 	"fmt"
-	"net/http"
-
 	"inventorywarehouse/internal/config"
+	"inventorywarehouse/internal/db/postgres"
+	"net/http"
 
 	"go.uber.org/zap"
 )
@@ -30,6 +30,16 @@ func main() {
 		zap.String("address", address),
 		zap.String("environment", cfg.Env),
 	)
+
+	db, err := postgres.New(cfg.Postgres)
+	if err != nil {
+		logger.Error("Failed to connect to PostgreSQL")
+		return
+	}
+	defer db.Close()
+
+	logger.Info("Connected to PostgreSQL")
+
 
 	if err := http.ListenAndServe(address, nil); err != nil {
 		logger.Fatal("Failed to start server", zap.Error(err))
