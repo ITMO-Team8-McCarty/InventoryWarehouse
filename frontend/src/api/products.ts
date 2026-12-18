@@ -1,3 +1,25 @@
+KAN-13-product-search
+import type { Product } from '../types/product';
+
+const MOCK_PRODUCTS: Product[] = [
+  { id: 1, name: 'Стол письменный', status: 'in_stock', balance: 12 },
+  { id: 2, name: 'Стул офисный', status: 'in_stock', balance: 25 },
+  { id: 3, name: 'Стул', status: 'reserved', balance: 4 },
+  { id: 4, name: 'Шкаф архивный', status: 'issued', balance: 2 },
+  { id: 5, name: 'Лампа настольная', status: 'in_stock', balance: 18 },
+];
+
+export async function searchProducts(searchQuery: string): Promise<Product[]> {
+  const trimmedQuery = searchQuery.trim();
+  const url = trimmedQuery
+    ? `/api/products?search=${encodeURIComponent(trimmedQuery)}`
+    : '/api/products';
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error('Ошибка ответа сервера');
+
 import type { Product, ProductDetails } from '../types/product';
 
 const MOCK_DETAILS: Record<number, ProductDetails> = {
@@ -46,10 +68,24 @@ export async function getProductsList(): Promise<Product[]> {
     const response = await fetch('/api/products');
     if (!response.ok) {
       throw new Error('Ошибка сервера');
+main
     }
     const data = await response.json();
     return Array.isArray(data) ? data : data.products || [];
   } catch {
+
+    
+KAN-13-product-search
+    if (!trimmedQuery) {
+      return MOCK_PRODUCTS;
+    }
+    const lowerQuery = trimmedQuery.toLowerCase();
+    return MOCK_PRODUCTS.filter((item) =>
+      item.name.toLowerCase().includes(lowerQuery)
+    );
+  }
+}
+
     return Object.values(MOCK_DETAILS).map(({ operations, ...product }) => product);
   }
 }
@@ -83,3 +119,4 @@ function sortOperationsNewestFirst(details: ProductDetails): ProductDetails {
     operations: sortedOps,
   };
 }
+main
