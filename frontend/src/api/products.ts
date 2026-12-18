@@ -1,25 +1,3 @@
-KAN-13-product-search
-import type { Product } from '../types/product';
-
-const MOCK_PRODUCTS: Product[] = [
-  { id: 1, name: 'Стол письменный', status: 'in_stock', balance: 12 },
-  { id: 2, name: 'Стул офисный', status: 'in_stock', balance: 25 },
-  { id: 3, name: 'Стул', status: 'reserved', balance: 4 },
-  { id: 4, name: 'Шкаф архивный', status: 'issued', balance: 2 },
-  { id: 5, name: 'Лампа настольная', status: 'in_stock', balance: 18 },
-];
-
-export async function searchProducts(searchQuery: string): Promise<Product[]> {
-  const trimmedQuery = searchQuery.trim();
-  const url = trimmedQuery
-    ? `/api/products?search=${encodeURIComponent(trimmedQuery)}`
-    : '/api/products';
-
-  try {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error('Ошибка ответа сервера');
-
 import type { Product, ProductDetails } from '../types/product';
 
 const MOCK_DETAILS: Record<number, ProductDetails> = {
@@ -57,36 +35,44 @@ const MOCK_DETAILS: Record<number, ProductDetails> = {
     id: 2,
     name: 'Стул офисный',
     status: 'reserved',
-    balance: 0,
+    balance: 4,
     created_at: '2026-12-12T16:45:00Z',
+    operations: [],
+  },
+  3: {
+    id: 3,
+    name: 'Шкаф архивный',
+    status: 'issued',
+    balance: 2,
+    created_at: '2026-12-14T11:20:00Z',
     operations: [],
   },
 };
 
-export async function getProductsList(): Promise<Product[]> {
+export async function searchProducts(searchQuery = ''): Promise<Product[]> {
+  const trimmedQuery = searchQuery.trim();
+  const url = trimmedQuery
+    ? `/api/products?search=${encodeURIComponent(trimmedQuery)}`
+    : '/api/products';
+
   try {
-    const response = await fetch('/api/products');
+    const response = await fetch(url);
     if (!response.ok) {
-      throw new Error('Ошибка сервера');
-main
+      throw new Error('Ошибка ответа сервера');
     }
     const data = await response.json();
     return Array.isArray(data) ? data : data.products || [];
   } catch {
-
-    
-KAN-13-product-search
+    const allProducts = Object.values(MOCK_DETAILS).map(
+      ({ operations, ...product }) => product
+    );
     if (!trimmedQuery) {
-      return MOCK_PRODUCTS;
+      return allProducts;
     }
     const lowerQuery = trimmedQuery.toLowerCase();
-    return MOCK_PRODUCTS.filter((item) =>
+    return allProducts.filter((item) =>
       item.name.toLowerCase().includes(lowerQuery)
     );
-  }
-}
-
-    return Object.values(MOCK_DETAILS).map(({ operations, ...product }) => product);
   }
 }
 
@@ -119,4 +105,3 @@ function sortOperationsNewestFirst(details: ProductDetails): ProductDetails {
     operations: sortedOps,
   };
 }
-main
