@@ -14,6 +14,8 @@ export function ProductSearch({ value, onChange }: ProductSearchProps) {
         style={{
           flex: 1,
           padding: '10px 14px',
+          backgroundColor: '#ffffff',
+          color: '#111827',
           fontSize: '16px',
           border: '1px solid #ccc',
           borderRadius: '6px',

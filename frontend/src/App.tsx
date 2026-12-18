@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { ProductsPage } from './pages/ProductsPage';
 import { ProductDetailsPage } from './pages/ProductDetailsPage';
 import { OperationsPage } from './pages/OperationsPage';
+import { OperationFormsPage } from './pages/OperationFormsPage';
 
-type ActiveTab = 'products' | 'operations';
+type ActiveTab = 'products' | 'operations' | 'new-operation';
 
 function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
@@ -16,6 +17,11 @@ function App() {
 
   const openOperationsTab = () => {
     setActiveTab('operations');
+    setSelectedProductId(null);
+  };
+
+  const openNewOperationTab = () => {
+    setActiveTab('new-operation');
     setSelectedProductId(null);
   };
 
@@ -81,6 +87,23 @@ function App() {
             >
               Журнал операций
             </button>
+
+            <button
+              type="button"
+              onClick={openNewOperationTab}
+              style={{
+                padding: '8px 14px',
+                fontSize: '14px',
+                backgroundColor: activeTab === 'new-operation' ? '#10b981' : '#059669',
+                color: '#ffffff',
+                border: '1px solid',
+                borderColor: activeTab === 'new-operation' ? '#34d399' : '#059669',
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              + Провести операцию
+            </button>
           </nav>
         </div>
       </header>
@@ -94,7 +117,9 @@ function App() {
             boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
           }}
         >
-          {activeTab === 'operations' ? (
+          {activeTab === 'new-operation' ? (
+            <OperationFormsPage />
+          ) : activeTab === 'operations' ? (
             <OperationsPage />
           ) : selectedProductId !== null ? (
             <ProductDetailsPage
