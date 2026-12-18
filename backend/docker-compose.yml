@@ -9,6 +9,40 @@ services:
 
     env_file:
       - .env
+ 
+    depends_on:
+      postgres:
+        condition: service_healthy
 
-    environment:
-      HTTP_HOST: "0.0.0.0"
+    networks:
+      - app-network
+
+
+  postgres:
+    image: postgres:18
+    restart: always
+    container_name: inventorywarehouse_postgres
+    expose:
+      - "${POSTGRES_PORT}"
+  
+    command: ["postgres", "-p", "${POSTGRES_PORT}"]
+    
+    env_file:
+      - ./.env
+    
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p \"$$POSTGRES_PORT\" -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
+
+volumes:
+  postgres_data:
+
+networks:
+  app-network:
+    driver: bridge
