@@ -30,3 +30,7 @@ export interface ProductDetails extends Product {
   operations: Operation[];
 main
 }
+
+export interface JournalOperation extends Operation {
+  product_name?: string;
+}
