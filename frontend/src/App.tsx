@@ -1,9 +1,23 @@
 import { useState } from 'react';
 import { ProductsPage } from './pages/ProductsPage';
 import { ProductDetailsPage } from './pages/ProductDetailsPage';
+import { OperationsPage } from './pages/OperationsPage';
+
+type ActiveTab = 'products' | 'operations';
 
 function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('products');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
+
+  const openProductsTab = () => {
+    setActiveTab('products');
+    setSelectedProductId(null);
+  };
+
+  const openOperationsTab = () => {
+    setActiveTab('operations');
+    setSelectedProductId(null);
+  };
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', fontFamily: 'sans-serif' }}>
@@ -27,28 +41,45 @@ function App() {
           }}
         >
           <div
-            onClick={() => setSelectedProductId(null)}
+            onClick={openProductsTab}
             style={{ fontSize: '20px', fontWeight: 700, cursor: 'pointer', letterSpacing: '0.3px' }}
           >
             InventarSklad
           </div>
 
-          <nav style={{ display: 'flex', gap: '8px' }}>
+          <nav style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={() => setSelectedProductId(null)}
+              onClick={openProductsTab}
               style={{
                 padding: '8px 14px',
                 fontSize: '14px',
-                backgroundColor: selectedProductId === null ? '#3b82f6' : 'transparent',
+                backgroundColor: activeTab === 'products' ? '#3b82f6' : 'transparent',
                 color: '#ffffff',
                 border: '1px solid',
-                borderColor: selectedProductId === null ? '#3b82f6' : '#475569',
+                borderColor: activeTab === 'products' ? '#3b82f6' : '#475569',
                 borderRadius: '6px',
                 cursor: 'pointer',
               }}
             >
               Товары
+            </button>
+
+            <button
+              type="button"
+              onClick={openOperationsTab}
+              style={{
+                padding: '8px 14px',
+                fontSize: '14px',
+                backgroundColor: activeTab === 'operations' ? '#3b82f6' : 'transparent',
+                color: '#ffffff',
+                border: '1px solid',
+                borderColor: activeTab === 'operations' ? '#3b82f6' : '#475569',
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              Журнал операций
             </button>
           </nav>
         </div>
@@ -63,7 +94,9 @@ function App() {
             boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
           }}
         >
-          {selectedProductId !== null ? (
+          {activeTab === 'operations' ? (
+            <OperationsPage />
+          ) : selectedProductId !== null ? (
             <ProductDetailsPage
               productId={selectedProductId}
               onBack={() => setSelectedProductId(null)}
