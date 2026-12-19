@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Product } from '../types/product';
-import { searchProducts } from '../api/products';
+import { ApiValidationError, createProduct, searchProducts } from '../api/products';
 import { ProductSearch } from '../components/ProductSearch';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -12,6 +12,17 @@ export function ProductsPage({ onSelectProduct }: ProductsPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [products, setProducts] = useState<Product[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  const [newProductName, setNewProductName] = useState('');
+  const [createError, setCreateError] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
+
+  const loadProducts = async (query: string) => {
+    setIsLoading(true);
+    const result = await searchProducts(query);
+    setProducts(result);
+    setIsLoading(false);
+  };
 
   useEffect(() => {
     let isCancelled = false;
@@ -29,6 +40,36 @@ export function ProductsPage({ onSelectProduct }: ProductsPageProps) {
     };
   }, [searchQuery]);
 
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateError('');
+
+    const trimmed = newProductName.trim();
+    if (!trimmed) {
+      setCreateError('Введите название товара');
+      return;
+    }
+    if (trimmed.length > 200) {
+      setCreateError('Название не должно превышать 200 символов');
+      return;
+    }
+
+    setIsCreating(true);
+    try {
+      await createProduct(trimmed);
+      setNewProductName('');
+      await loadProducts(searchQuery);
+    } catch (err) {
+      if (err instanceof ApiValidationError) {
+        setCreateError(err.fields[0]?.message || err.message);
+      } else {
+        setCreateError('Ошибка при создании товара. Проверьте, запущен ли сервер.');
+      }
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
   return (
     <div>
       <div style={{ marginBottom: '20px' }}>
@@ -39,6 +80,62 @@ export function ProductsPage({ onSelectProduct }: ProductsPageProps) {
           Нажмите на название товара, чтобы открыть его карточку и историю операций
         </p>
       </div>
+
+      <form
+        onSubmit={handleCreateProduct}
+        style={{
+          marginBottom: '20px',
+          padding: '16px',
+          backgroundColor: '#f9fafb',
+          border: '1px solid #e5e7eb',
+          borderRadius: '8px',
+        }}
+      >
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            value={newProductName}
+            onChange={(e) => {
+              setNewProductName(e.target.value);
+              setCreateError('');
+            }}
+            placeholder="Название нового товара (например, Стол письменный)"
+            style={{
+              flex: 1,
+              minWidth: '220px',
+              padding: '10px 14px',
+              fontSize: '15px',
+              border: '1px solid',
+              borderColor: createError ? '#dc2626' : '#d1d5db',
+              borderRadius: '6px',
+              backgroundColor: '#ffffff',
+              color: '#111827',
+            }}
+          />
+          <button
+            type="submit"
+            disabled={isCreating}
+            style={{
+              padding: '10px 18px',
+              fontSize: '14px',
+              fontWeight: 500,
+              backgroundColor: isCreating ? '#93c5fd' : '#2563eb',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '6px',
+              cursor: isCreating ? 'not-allowed' : 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {isCreating ? 'Добавление...' : '+ Добавить товар'}
+          </button>
+        </div>
+        {createError && (
+          <div style={{ color: '#dc2626', fontSize: '13px', marginTop: '6px' }}>
+            {createError}
+          </div>
+        )}
+      </form>
 
       <ProductSearch value={searchQuery} onChange={setSearchQuery} />
 
@@ -57,7 +154,7 @@ export function ProductsPage({ onSelectProduct }: ProductsPageProps) {
         >
           {searchQuery.trim()
             ? `По запросу «${searchQuery.trim()}» товары не найдены`
-            : 'Список товаров пока пуст. Добавьте первый товар на склад.'}
+            : 'Список товаров пока пуст. Добавьте первый товар через форму выше.'}
         </div>
       ) : (
         <div
