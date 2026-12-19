@@ -6,60 +6,50 @@ interface StatusBadgeProps {
 
 const STATUS_CONFIG: Record<
   ProductStatus,
-  { label: string; bg: string; color: string; dot: string }
+  { label: string; bg: string; color: string; border: string }
 > = {
   in_stock: {
     label: 'В наличии',
-    bg: 'var(--success-soft)',
-    color: 'var(--success)',
-    dot: 'var(--success)',
+    bg: '#e6f4ea',
+    color: '#137333',
+    border: '#ceead6',
   },
   issued: {
     label: 'Выдан',
-    bg: 'var(--danger-soft)',
-    color: 'var(--danger)',
-    dot: 'var(--danger)',
+    bg: '#fce8e6',
+    color: '#c5221f',
+    border: '#fad2cf',
   },
   reserved: {
     label: 'Зарезервирован',
-    bg: 'var(--warning-soft)',
-    color: 'var(--warning)',
-    dot: 'var(--warning)',
+    bg: '#fef7e0',
+    color: '#b06000',
+    border: '#feefc3',
   },
 };
 
 export function StatusBadge({ status }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status] || {
     label: status,
-    bg: 'var(--bg-subtle)',
-    color: 'var(--text-secondary)',
-    dot: 'var(--text-muted)',
+    bg: '#f1f3f4',
+    color: '#3c4043',
+    border: '#dadce0',
   };
 
   return (
     <span
       style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '6px',
+        display: 'inline-block',
         padding: '4px 10px',
-        fontSize: '12px',
-        fontWeight: 600,
-        borderRadius: '999px',
+        fontSize: '13px',
+        fontWeight: 500,
+        borderRadius: '12px',
         backgroundColor: config.bg,
         color: config.color,
-        border: '1px solid var(--border-color)',
+        border: `1px solid ${config.border}`,
         whiteSpace: 'nowrap',
       }}
     >
-      <span
-        style={{
-          width: '6px',
-          height: '6px',
-          borderRadius: '50%',
-          backgroundColor: config.dot,
-        }}
-      />
       {config.label}
     </span>
   );

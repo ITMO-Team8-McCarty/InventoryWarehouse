@@ -157,27 +157,6 @@ export async function createProduct(name: string): Promise<Product> {
   return response.json();
 }
 
-export async function deleteProduct(productId: number): Promise<void> {
-  try {
-    const response = await fetch(`/api/products/${productId}`, {
-      method: 'DELETE',
-    });
-
-    if (response.status === 404) {
-      throw new ApiValidationError('Товар уже был удален или не найден');
-    }
-
-    if (!response.ok) {
-      throw new Error('Ошибка сервера при удалении товара');
-    }
-  } catch (error) {
-    if (error instanceof ApiValidationError) {
-      throw error;
-    }
-    delete MOCK_DETAILS[productId];
-  }
-}
-
 export async function createProductOperation(
   productId: number,
   payload: CreateOperationPayload
