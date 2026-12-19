@@ -135,6 +135,28 @@ export async function getAvailableStatuses(): Promise<ProductStatus[]> {
   }
 }
 
+export async function createProduct(name: string): Promise<Product> {
+  const trimmedName = name.trim();
+  const response = await fetch('/api/products', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: trimmedName }),
+  });
+
+  if (response.status === 400) {
+    const errBody = await response.json();
+    const message = errBody?.error?.message || 'Некорректное название товара';
+    const fields = errBody?.error?.fields || [];
+    throw new ApiValidationError(message, fields);
+  }
+
+  if (!response.ok) {
+    throw new Error('Не удалось создать товар на сервере');
+  }
+
+  return response.json();
+}
+
 export async function createProductOperation(
   productId: number,
   payload: CreateOperationPayload
