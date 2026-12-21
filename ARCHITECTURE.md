@@ -41,6 +41,7 @@ erDiagram
         bigint product_id FK
         text type
         int quantity
+        text from_status
         text to_status
         timestamptz created_at
     }
@@ -48,7 +49,7 @@ erDiagram
  
 **Product (товар)**: `id`, `name` (не пустое, до 200 символов), `status` (`in_stock` / `issued` / `reserved`), `created_at`.
  
-**Operation (операция)**: `id`, `product_id`, `type` (`income` приход / `outcome` расход / `move` перемещение), `quantity` (1–100 000, для `move` пусто), `to_status` (только для `move`), `created_at` (UTC, проставляется автоматически).
+**Operation (операция)**: `id`, `product_id`, `type` (`income` приход / `outcome` расход / `move` перемещение), `quantity` (1–100 000, для `move` пусто), `from_status` (исходный статус, для `move`), `to_status` (только для `move`), `created_at` (UTC, проставляется автоматически).
  
 **Связь**: Product 1 — N Operation (у операции ровно один товар, внешний ключ `product_id`).
  
@@ -68,6 +69,7 @@ CREATE TABLE operations (
     product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
     type       TEXT NOT NULL CHECK (type IN ('income', 'outcome', 'move')),
     quantity   INTEGER CHECK (quantity BETWEEN 1 AND 100000),
+    from_status TEXT CHECK (from_status IN ('in_stock', 'issued', 'reserved')),
     to_status  TEXT CHECK (to_status IN ('in_stock', 'issued', 'reserved')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -102,7 +104,7 @@ GROUP BY p.id;
 | GET | `/api/operations` | журнал операций, новые сверху | — |
 | GET | `/api/statuses` | список статусов для формы | — |
  
-Тело `POST .../operations`: `{"type": "income" | "outcome", "quantity": 5}` или `{"type": "move", "to_status": "issued"}`.
+Тело `POST .../operations`: `{"type": "income" | "outcome", "quantity": 5}` или `{"type": "move", "from_status": "in_stock", "to_status": "issued"}`.
  
 Формат ошибки: `{"error": {"code": "...", "message": "...", "fields": [{"field": "quantity", "message": "..."}]}}`. Коды: `validation_error` (400), `insufficient_stock` (400), `not_found` (404).
  
