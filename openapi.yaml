@@ -108,7 +108,7 @@ paths:
               outcome:
                 value: {type: outcome, quantity: 3}
               move:
-                value: {type: move, to_status: issued}
+                value: {type: move, "from_status": "in_stock", to_status: issued}
       responses:
         '201':
           description: Операция создана.
@@ -234,7 +234,7 @@ components:
       example: {name: Monitor}
     Operation:
       type: object
-      required: [id, product_id, type, quantity, to_status, created_at]
+      required: [id, product_id, type, quantity, from_status, to_status, created_at]
       properties:
         id:
           $ref: '#/components/schemas/Id'
@@ -249,6 +249,11 @@ components:
           minimum: 1
           maximum: 100000
           description: Для move равно null, для income/outcome обязательно число.
+        from_status:
+          type: string
+          nullable: true
+          enum: [in_stock, issued, reserved, null]
+          description: Для move исходный статус, для income/outcome равно null.
         to_status:
           type: string
           nullable: true
@@ -278,11 +283,13 @@ components:
     MoveOperationRequest:
       type: object
       additionalProperties: false
-      required: [type, to_status]
+      required: [type, from_status, to_status]
       properties:
         type:
           type: string
           enum: [move]
+        from_status:
+          $ref: '#/components/schemas/ProductStatus'
         to_status:
           $ref: '#/components/schemas/ProductStatus'
     CreateOperationRequest:
