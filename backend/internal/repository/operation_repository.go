@@ -249,6 +249,8 @@ func scanOperation(row pgx.Row) (model.Operation, error) {
 		operation.ToStatus = &value
 	}
 
+	operation.CreatedAt = operation.CreatedAt.UTC()
+
 	return operation, nil
 }
 
@@ -267,6 +269,5 @@ func scanOperations(rows pgx.Rows) ([]model.Operation, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate operations: %w", err)
 	}
-
 	return operations, nil
 }
