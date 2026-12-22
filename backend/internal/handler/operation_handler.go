@@ -25,7 +25,10 @@ func (h *OperationHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/operations", h.GetAll)
 }
 
-func (h *OperationHandler) Create(w http.ResponseWriter, r *http.Request) {
+func (h *OperationHandler) Create(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
 	productID, err := utils.ParseID(r.PathValue("id"))
 	if err != nil {
 		utils.WriteValidationError(w, "id", "Некорректный идентификатор товара")
@@ -48,47 +51,62 @@ func (h *OperationHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var quantity *int32
+	var fromStatus *model.ProductStatus
 	var toStatus *model.ProductStatus
 
 	switch operationType {
 	case model.OperationTypeIncome, model.OperationTypeOutcome:
 		if len(fields) != 2 {
-			utils.WriteValidationError(w, "body", "Для прихода и списания нужны только type и quantity")
+			utils.WriteValidationError(w, "body",
+				"Для прихода и списания нужны только type и quantity")
 			return
 		}
 
 		rawQuantity, ok := fields["quantity"]
 		if !ok || json.Unmarshal(rawQuantity, &quantity) != nil {
-			utils.WriteValidationError(w, "quantity", "Необходимо указать количество")
+			utils.WriteValidationError(w, "quantity",
+				"Необходимо указать количество")
 			return
 		}
 
 		if quantity == nil || *quantity < 1 || *quantity > 100000 {
-			utils.WriteValidationError(w, "quantity", "Количество должно быть от 1 до 100000")
+			utils.WriteValidationError(w, "quantity",
+				"Количество должно быть от 1 до 100000")
 			return
 		}
 
 	case model.OperationTypeMove:
-		if len(fields) != 2 {
-			utils.WriteValidationError(w, "body", "Для перемещения нужны только type и to_status")
+		if len(fields) != 3 {
+			utils.WriteValidationError(w, "body",
+				"Для перемещения нужны type, from_status и to_status")
 			return
 		}
 
-		rawStatus, ok := fields["to_status"]
-		if !ok || json.Unmarshal(rawStatus, &toStatus) != nil {
-			utils.WriteValidationError(w, "to_status", "Необходимо указать новый статус")
+		rawFromStatus, ok := fields["from_status"]
+		if !ok || json.Unmarshal(rawFromStatus, &fromStatus) != nil ||
+			fromStatus == nil {
+			utils.WriteValidationError(w, "from_status",
+				"Необходимо указать исходный статус")
 			return
 		}
 
-		if toStatus == nil {
-			utils.WriteValidationError(w, "to_status", "Статус не может быть пустым")
+		rawToStatus, ok := fields["to_status"]
+		if !ok || json.Unmarshal(rawToStatus, &toStatus) != nil ||
+			toStatus == nil {
+			utils.WriteValidationError(w, "to_status",
+				"Необходимо указать новый статус")
 			return
 		}
 
-		if *toStatus != model.ProductStatusInStock &&
-			*toStatus != model.ProductStatusIssued &&
-			*toStatus != model.ProductStatusReserved {
-			utils.WriteValidationError(w, "to_status", "Недопустимый статус")
+		if !isValidStatus(*fromStatus) {
+			utils.WriteValidationError(w, "from_status",
+				"Недопустимый статус")
+			return
+		}
+
+		if !isValidStatus(*toStatus) {
+			utils.WriteValidationError(w, "to_status",
+				"Недопустимый статус")
 			return
 		}
 
@@ -102,24 +120,29 @@ func (h *OperationHandler) Create(w http.ResponseWriter, r *http.Request) {
 		productID,
 		operationType,
 		quantity,
+		fromStatus,
 		toStatus,
 	)
 
 	if err != nil {
-		if errors.Is(err, service.ErrProductNotFound) {
+		switch {
+		case errors.Is(err, service.ErrProductNotFound):
 			utils.WriteError(w, http.StatusNotFound,
 				"not_found", "Товар не найден", nil)
-			return
-		}
 
-		if errors.Is(err, service.ErrInsufficientStock) {
+		case errors.Is(err, service.ErrInsufficientStock):
 			utils.WriteError(w, http.StatusBadRequest,
 				"insufficient_stock", "Недостаточно товара на складе", nil)
-			return
+
+		case errors.Is(err, service.ErrStatusMismatch):
+			utils.WriteValidationError(w, "from_status",
+				"Исходный статус не совпадает с текущим")
+
+		default:
+			utils.WriteError(w, http.StatusInternalServerError,
+				"internal_error", "Внутренняя ошибка сервера", nil)
 		}
 
-		utils.WriteError(w, http.StatusInternalServerError,
-			"internal_error", "Внутренняя ошибка сервера", nil)
 		return
 	}
 
@@ -135,4 +158,10 @@ func (h *OperationHandler) GetAll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	utils.WriteJSON(w, http.StatusOK, operations)
+}
+
+func isValidStatus(status model.ProductStatus) bool {
+	return status == model.ProductStatusInStock ||
+		status == model.ProductStatusIssued ||
+		status == model.ProductStatusReserved
 }

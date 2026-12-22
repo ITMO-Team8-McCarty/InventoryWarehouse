@@ -7,8 +7,8 @@ import (
 type ProductStatus string
 
 const (
-	ProductStatusInStock ProductStatus = "in_stock"
-	ProductStatusIssued  ProductStatus = "issued"
+	ProductStatusInStock  ProductStatus = "in_stock"
+	ProductStatusIssued   ProductStatus = "issued"
 	ProductStatusReserved ProductStatus = "reserved"
 )
 
@@ -21,6 +21,6 @@ type Product struct {
 }
 
 type ProductDetails struct {
-    Product
-    Operations []Operation `json:"operations"`
+	Product
+	Operations []Operation `json:"operations"`
 }
