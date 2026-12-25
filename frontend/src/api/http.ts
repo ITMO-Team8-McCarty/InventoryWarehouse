@@ -25,7 +25,14 @@ export async function request(path: string, method = 'GET', body?: unknown): Pro
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
   }
-  const res = await fetch('/api/' + path, init);
+  let res: Response;
+  try {
+    res = await fetch('/api/' + path, { ...init, signal: AbortSignal.timeout(15000) });
+  } catch {
+    throw new Error(method === 'GET'
+      ? 'Сервер не отвечает. Проверьте, запущен ли бэкенд в Docker.'
+      : 'Нет ответа от сервера. Проверьте данные перед повторной отправкой.');
+  }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     const err = data?.error;
@@ -33,14 +40,19 @@ export async function request(path: string, method = 'GET', body?: unknown): Pro
     if (res.status === 400 || res.status === 404) {
       throw new ApiValidationError(msg, err?.fields ?? [], err?.code ?? 'request_error', res.status);
     }
-    throw new Error(msg);
+    if (res.status >= 500 && !err?.message) {
+      throw new Error('Нет ответа от API (HTTP ' + res.status + '). Проверьте бэкенд в Docker.');
+    }
+    throw new Error(msg + ' (HTTP ' + res.status + ')');
   }
   return res;
 }
 
 export async function json<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const res = await request(path, method, body);
-  return res.json();
+  return res.json().catch(() => {
+    throw new Error('Некорректный ответ API. Обновите страницу и проверьте данные.');
+  });
 }
 
 export async function page<T>(path: string, query: object): Promise<Page<T>> {

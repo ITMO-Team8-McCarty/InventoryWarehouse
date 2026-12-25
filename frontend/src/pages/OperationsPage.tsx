@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { JournalOperation, OperationType, ProductStatus } from '../types/product';
+import { useMemo, useState } from 'react';
+import type { OperationType } from '../types/product';
 import { getOperationsJournal } from '../api/operations';
-import { StatusBadge } from '../components/StatusBadge';
+import { useResource } from '../hooks/useResource';
+import { LoadError } from '../components/LoadError';
+import { transition } from '../utils/status';
 
 interface OperationsPageProps {
   onNotify?: (message: string, type?: 'success' | 'error') => void;
@@ -13,12 +15,6 @@ const OPERATION_LABELS: Record<OperationType, string> = {
   income: 'Приход',
   outcome: 'Списание',
   move: 'Перемещение',
-};
-
-const STATUS_LABELS: Record<ProductStatus, string> = {
-  in_stock: 'В наличии',
-  issued: 'Выдан',
-  reserved: 'Зарезервирован',
 };
 
 function formatDate(isoString: string): string {
@@ -36,30 +32,20 @@ function formatDate(isoString: string): string {
 }
 
 export function OperationsPage({ onNotify }: OperationsPageProps) {
-  const [operations, setOperations] = useState<JournalOperation[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const { data, loading: isLoading, error, reload } = useResource(getOperationsJournal);
   const [typeFilter, setTypeFilter] = useState<OpFilter>('all');
+  const [search, setSearch] = useState('');
+  const operations = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (data ?? []).filter(op => (op.product_name || '').toLowerCase().includes(q) ||
+      '#' + op.product_id === q);
+  }, [data, search]);
+  const filteredOperations = typeFilter === 'all' ? operations : operations.filter(op => op.type === typeFilter);
 
-  useEffect(() => {
-    let isCancelled = false;
-    setIsLoading(true);
-
-    getOperationsJournal().then((data) => {
-      if (!isCancelled) {
-        setOperations(data);
-        setIsLoading(false);
-      }
-    });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, []);
-
-  const filteredOperations = useMemo(() => {
-    if (typeFilter === 'all') return operations;
-    return operations.filter((op) => op.type === typeFilter);
-  }, [operations, typeFilter]);
+  const csvName = (name: string) => {
+    const safe = /^[=+@\-\t\r]/.test(name) ? "'" + name : name;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
 
   const handleExportCsv = () => {
     if (filteredOperations.length === 0) {
@@ -67,13 +53,13 @@ export function OperationsPage({ onNotify }: OperationsPageProps) {
       return;
     }
 
-    const headers = ['Дата и время', 'Товар', 'Тип операции', 'Количество', 'Новый статус'];
+    const headers = ['Дата и время', 'Товар', 'Тип операции', 'Количество', 'Изменение статуса'];
     const rows = filteredOperations.map((op) => [
       formatDate(op.created_at),
-      `"${(op.product_name || `Товар #${op.product_id}`).replace(/"/g, '""')}"`,
+      csvName(op.product_name || `Товар #${op.product_id}`),
       OPERATION_LABELS[op.type],
       op.type === 'move' ? '' : `${op.type === 'income' ? '+' : '-'}${op.quantity ?? 0}`,
-      op.type === 'move' && op.to_status ? STATUS_LABELS[op.to_status] : '',
+      op.type === 'move' ? transition(op) : '',
     ]);
 
     const csvContent =
@@ -135,6 +121,9 @@ export function OperationsPage({ onNotify }: OperationsPageProps) {
         </button>
       </div>
 
+      <input type="search" className="field journal-search" aria-label="Поиск товара в журнале"
+        placeholder="Поиск по названию товара или #ID" value={search}
+        onChange={e => setSearch(e.target.value)}/>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' }}>
         {filterTabs.map((tab) => {
           const active = typeFilter === tab.id;
@@ -161,7 +150,7 @@ export function OperationsPage({ onNotify }: OperationsPageProps) {
         })}
       </div>
 
-      {isLoading ? (
+      {error ? <LoadError message={error} retry={reload}/> : isLoading ? (
         <p style={{ color: 'var(--text-muted)', padding: '20px 0' }}>Загрузка журнала операций...</p>
       ) : filteredOperations.length === 0 ? (
         <div
@@ -174,7 +163,7 @@ export function OperationsPage({ onNotify }: OperationsPageProps) {
             color: 'var(--text-secondary)',
           }}
         >
-          {typeFilter === 'all'
+          {search.trim() ? 'Нет операций по заданным условиям.' : typeFilter === 'all'
             ? 'Журнал операций пока пуст. Выполните первую складскую операцию.'
             : 'Операций выбранного типа пока нет.'}
         </div>
@@ -223,7 +212,7 @@ export function OperationsPage({ onNotify }: OperationsPageProps) {
                   <td style={{ padding: '14px 16px', color: 'var(--text-primary)', fontWeight: 600 }}>
                     {op.product_name || `Товар #${op.product_id}`}
                   </td>
-                  <td style={{ padding: '14px 16px', color: 'var(--text-primary)' }}>
+                  <td style={{ padding: '14px 16px', color: op.type === 'income' ? 'var(--success)' : op.type === 'outcome' ? 'var(--danger)' : 'var(--accent)', fontWeight: 600 }}>
                     {OPERATION_LABELS[op.type]}
                   </td>
                   <td
@@ -243,13 +232,7 @@ export function OperationsPage({ onNotify }: OperationsPageProps) {
                       : `${op.type === 'income' ? '+' : '−'}${op.quantity ?? 0} шт.`}
                   </td>
                   <td style={{ padding: '14px 16px' }}>
-                    {op.type === 'move' && op.to_status ? (
-                      <StatusBadge status={op.to_status} />
-                    ) : op.type === 'move' ? (
-                      STATUS_LABELS.in_stock
-                    ) : (
-                      <span style={{ color: 'var(--text-muted)' }}>—</span>
-                    )}
+                    {op.type === 'move' ? transition(op) : '—'}
                   </td>
                 </tr>
               ))}

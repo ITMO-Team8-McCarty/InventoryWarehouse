@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react';
-import type { Product, Reservation, ReservationStatus } from '../types/product';
+import { useState } from 'react';
+import { ProductPicker } from '../components/ProductPicker';
+import { LoadError } from '../components/LoadError';
+import { useResource } from '../hooks/useResource';
+import type { ReservationStatus } from '../types/product';
 import { getProducts } from '../api/products';
 import { closeReservation, createReservation, getReservations } from '../api/reservations';
 
 interface ReservationsPageProps {
+  initialProductId?: number;
   onNotify?: (message: string, type?: 'success' | 'error') => void;
 }
 
@@ -30,39 +34,25 @@ function formatDate(isoString: string): string {
   });
 }
 
-export function ReservationsPage({ onNotify }: ReservationsPageProps) {
-  const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+async function loadReservations() {
+  const [list, catalog] = await Promise.all([getReservations(), getProducts()]);
+  return { list: list.items, products: catalog.items };
+}
+
+export function ReservationsPage({ onNotify, initialProductId }: ReservationsPageProps) {
+  const {data, loading: isLoading, error, reload} = useResource(loadReservations);
+  const products = data?.products ?? [];
   const [statusFilter, setStatusFilter] = useState<FilterStatus>('all');
 
-  const [selectedProductId, setSelectedProductId] = useState('');
+  const [selectedProductId, setSelectedProductId] = useState(initialProductId);
   const [quantityInput, setQuantityInput] = useState('');
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [closingId, setClosingId] = useState<number | null>(null);
 
-  const loadAll = async () => {
-    setIsLoading(true);
-    try {
-      const [resList, prodData] = await Promise.all([
-        getReservations(statusFilter === 'all' ? {} : { status: statusFilter }),
-        getProducts({}),
-      ]);
-      setReservations(Array.isArray(resList) ? resList : resList.items ?? []);
-      setProducts(prodData.items ?? []);
-    } catch {
-      onNotify?.('Не удалось загрузить список резервов', 'error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadAll();
-  }, [statusFilter]);
-
-  const selectedProduct = products.find((p) => p.id === Number(selectedProductId)) || null;
+  const reservations = (data?.list ?? []).filter(r => statusFilter === 'all' || r.status === statusFilter);
+  const selectedProduct = products.find(p => p.id === selectedProductId);
+  const busy = isLoading || !!error || isSubmitting || closingId !== null;
 
   const handleCreateReservation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,8 +77,9 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
     try {
       await createReservation(selectedProduct.id, qty);
       setQuantityInput('');
+      setStatusFilter('all');
       onNotify?.(`Создан резерв на ${qty} шт. товара «${selectedProduct.name}»`, 'success');
-      await loadAll();
+      reload();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Ошибка при создании резерва';
       setFormError(msg);
@@ -107,7 +98,7 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
           : 'Резерв отменён (товар возвращён в доступный остаток)',
         'success'
       );
-      await loadAll();
+      reload();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Не удалось закрыть резерв';
       onNotify?.(msg, 'error');
@@ -115,7 +106,7 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
       setClosingId(null);
     }
   };
-    const productMap = new Map(products.map((p) => [p.id, p.name]));
+  const productMap = new Map(products.map((p) => [p.id, p.name]));
 
   const filterTabs: { id: FilterStatus; label: string }[] = [
     { id: 'all', label: 'Все резервы' },
@@ -131,11 +122,11 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
           Управление резервами
         </h2>
         <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
-          Резервируйте часть доступного остатка, исполняйте или отменяйте активные резервы
+          Резерв уменьшает доступное количество. При исполнении товар списывается, при отмене снова доступен. Статус хранения сохраняется.
         </p>
       </div>
 
-      <form
+      <form noValidate
         onSubmit={handleCreateReservation}
         style={{
           marginBottom: '22px',
@@ -146,33 +137,10 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
         }}
       >
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <select
-            value={selectedProductId}
-            onChange={(e) => {
-              setSelectedProductId(e.target.value);
-              setFormError('');
-            }}
-            style={{
-              flex: 2,
-              minWidth: '220px',
-              padding: '10px 12px',
-              fontSize: '14px',
-              borderRadius: '8px',
-              border: '1px solid var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <option value="">-- Выберите товар --</option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (доступно: {p.available} шт.)
-              </option>
-            ))}
-          </select>
-
+          <ProductPicker products={products} selected={selectedProduct} disabled={busy}
+            onSelect={item => {setSelectedProductId(item?.id); setFormError(''); setQuantityInput('');}} />
           <input
-            type="number"
+            type="number" aria-label="Количество для резерва" disabled={busy}
             min={1}
             max={100000}
             step={1}
@@ -196,7 +164,7 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={busy}
             style={{
               padding: '10px 18px',
               fontSize: '14px',
@@ -213,6 +181,9 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
           </button>
         </div>
 
+        {selectedProduct && <p className="reserve-info">
+          Доступно {selectedProduct.available} из {selectedProduct.balance} шт. · В резерве {selectedProduct.reserved_quantity} шт.
+        </p>}
         {formError && (
           <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '8px' }}>
             {formError}
@@ -246,7 +217,7 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
         })}
       </div>
 
-      {isLoading ? (
+      {error ? <LoadError message={error} retry={reload}/> : isLoading ? (
         <p style={{ color: 'var(--text-muted)', padding: '20px 0' }}>Загрузка резервов...</p>
       ) : reservations.length === 0 ? (
         <div
@@ -321,7 +292,7 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           <button
                             type="button"
-                            disabled={closingId === res.id}
+                            disabled={busy}
                             onClick={() => handleClose(res.id, 'fulfilled')}
                             style={{
                               padding: '5px 10px',
@@ -338,7 +309,7 @@ export function ReservationsPage({ onNotify }: ReservationsPageProps) {
                           </button>
                           <button
                             type="button"
-                            disabled={closingId === res.id}
+                            disabled={busy}
                             onClick={() => handleClose(res.id, 'cancelled')}
                             style={{
                               padding: '5px 10px',
