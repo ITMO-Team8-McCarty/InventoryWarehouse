@@ -30,9 +30,17 @@ flowchart LR
 ```mermaid
 erDiagram
     PRODUCTS ||--o{ OPERATIONS : "имеет"
+    PRODUCTS ||--o{ RESERVATIONS : "имеет резервы"
     PRODUCTS {
         bigint id PK
         varchar name
+        text status
+        timestamptz created_at
+    }
+    RESERVATIONS {
+        bigint id PK
+        bigint product_id FK
+        int quantity
         text status
         timestamptz created_at
     }
@@ -51,9 +59,13 @@ erDiagram
  
 **Operation (операция)**: `id`, `product_id`, `type` (`income` приход / `outcome` расход / `move` перемещение), `quantity` (1–100 000, для `move` пусто), `from_status` (исходный статус, для `move`), `to_status` (только для `move`), `created_at` (UTC, проставляется автоматически).
  
-**Связь**: Product 1 — N Operation (у операции ровно один товар, внешний ключ `product_id`).
+**Reservation (резерв)**: `id`, `product_id`, `quantity` (1–100 000), `status` (`active`, `cancelled`, `fulfilled`), `created_at`.
+
+**Связи**: Product 1 — N Operation и Product 1 — N Reservation. Каждая операция и каждый резерв относятся к одному товару через `product_id`.
  
-Полный скрипт (таблицы, индексы, представление остатков): `backend/migrations/001_init.up.sql`.
+Начальная схема находится в `backend/migrations/001_init.up.sql`.
+Миграция `002_add_from_status.up.sql` добавляет исходный статус перемещения.
+Миграция `003_reservations.up.sql` добавляет резервы по количеству и расширяет представление остатков.
  
 ```sql
 CREATE TABLE products (
@@ -77,7 +89,14 @@ CREATE TABLE operations (
  
 ## 4. Вычисление остатка
  
-Остаток = сумма приходов − сумма расходов. Перемещения на него не влияют. В таблице остаток не хранится.
+Физический остаток = сумма приходов − сумма расходов. Перемещения на него не влияют.
+Остаток вычисляется при чтении `product_balances` и не хранится в таблице товаров.
+
+Количество в резерве = сумма `quantity` резервов со статусом `active`.
+Доступное количество = физический остаток − количество в резерве.
+Например, при остатке 100 и активном резерве 20 доступно 80 штук.
+Представление `product_balances` возвращает `balance`, `reserved_quantity` и `available`.
+Статус товара `reserved` сам по себе не определяет количество в резерве.
  
 ```sql
 SELECT p.id, p.name, p.status,
@@ -90,7 +109,15 @@ LEFT JOIN operations o ON o.product_id = p.id
 GROUP BY p.id;
 ```
  
-Проверка «нельзя списать больше остатка» — на бэкенде, в одной транзакции с записью: блокируем товар (`SELECT ... FOR UPDATE`), считаем остаток, и если `quantity > balance` — откат и ответ `400`.
+Для создания резерва и обычного списания бэкенд должен в одной транзакции
+заблокировать товар (`SELECT ... FOR UPDATE`), проверить `quantity <= available`
+и отклонить запрос при нехватке доступного количества. Все операции,
+меняющие остаток или резерв, должны использовать ту же блокировку.
+
+При отмене резерв получает статус `cancelled` без изменения физического остатка.
+При исполнении бэкенд должен в одной транзакции записать расход и перевести
+активный резерв в `fulfilled`. Реализация этих действий в API требуется отдельно.
+Миграция не преобразует старые статусы товаров `reserved` в количественные резервы.
  
 ## 5. API
  
