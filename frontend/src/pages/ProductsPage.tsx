@@ -1,5 +1,9 @@
+feat/blue-theme-and-search
 import { useEffect, useMemo, useState } from 'react';
 import type { Product, ProductStatus } from '../types/product';
+import { useEffect, useState } from 'react';
+import type { Product } from '../types/product';
+main
 import { ApiValidationError, createProduct, searchProducts } from '../api/products';
 import { ProductSearch } from '../components/ProductSearch';
 import { StatusBadge } from '../components/StatusBadge';
@@ -7,6 +11,7 @@ import { findClosestProductName } from '../utils/fuzzyMatch';
 
 interface ProductsPageProps {
   onSelectProduct: (productId: number) => void;
+feat/blue-theme-and-search
   onNotify?: (message: string, type?: 'success' | 'error') => void;
 }
 
@@ -20,13 +25,14 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
     return params.get('search') || '';
   });
 
+}
+
+export function ProductsPage({ onSelectProduct }: ProductsPageProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+main
   const [products, setProducts] = useState<Product[]>([]);
   const [allProductNames, setAllProductNames] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [sortField, setSortField] = useState<SortField>('name');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
 
   const [newProductName, setNewProductName] = useState('');
   const [createError, setCreateError] = useState('');
@@ -74,6 +80,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
     };
   }, [searchQuery]);
 
+feat/blue-theme-and-search
   const searchSuggestion = useMemo(() => {
     if (isLoading || products.length > 0 || !searchQuery.trim()) {
       return null;
@@ -113,6 +120,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
     }
   };
 
+main
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError('');
@@ -130,19 +138,19 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
     setIsCreating(true);
     try {
       await createProduct(trimmed);
-      onNotify?.(`Товар «${trimmed}» добавлен на склад`, 'success');
       setNewProductName('');
       await loadProducts(searchQuery);
     } catch (err) {
       if (err instanceof ApiValidationError) {
         setCreateError(err.fields[0]?.message || err.message);
       } else {
-        setCreateError('Ошибка при создании товара. Проверьте соединение с сервером.');
+        setCreateError('Ошибка при создании товара. Проверьте, запущен ли сервер.');
       }
     } finally {
       setIsCreating(false);
     }
   };
+feat/blue-theme-and-search
     const kpiCards = [
     {
       label: 'Всего наименований',
@@ -192,13 +200,15 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
       count: products.filter((p) => p.status === 'issued').length,
     },
   ];
+main
 
   return (
     <div>
-      <div style={{ marginBottom: '22px' }}>
-        <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', fontWeight: 700 }}>
-          Управление товарами склада
+      <div style={{ marginBottom: '20px' }}>
+        <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', color: '#1f2937' }}>
+          Список товаров на складе
         </h2>
+feat/blue-theme-and-search
         <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
           Отслеживайте остатки, фильтруйте по статусам или нажмите на товар для просмотра карточки
         </p>
@@ -253,17 +263,22 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
         ))}
       </div>
 
+        <p style={{ margin: 0, fontSize: '14px', color: '#6b7280' }}>
+          Нажмите на название товара, чтобы открыть его карточку и историю операций
+        </p>
+      </div>
+      main
       <form
         onSubmit={handleCreateProduct}
         style={{
           marginBottom: '20px',
-          padding: '14px 16px',
-          backgroundColor: 'var(--bg-subtle)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '10px',
+          padding: '16px',
+          backgroundColor: '#f9fafb',
+          border: '1px solid #e5e7eb',
+          borderRadius: '8px',
         }}
       >
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input
             type="text"
             value={newProductName}
@@ -271,18 +286,17 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
               setNewProductName(e.target.value);
               setCreateError('');
             }}
-            placeholder="Новый товар (например, Монитор Dell 27)"
+            placeholder="Название нового товара (например, Стол письменный)"
             style={{
               flex: 1,
               minWidth: '220px',
               padding: '10px 14px',
-              fontSize: '14px',
+              fontSize: '15px',
               border: '1px solid',
-              borderColor: createError ? 'var(--danger)' : 'var(--border-color)',
-              borderRadius: '8px',
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--text-primary)',
-              outline: 'none',
+              borderColor: createError ? '#dc2626' : '#d1d5db',
+              borderRadius: '6px',
+              backgroundColor: '#ffffff',
+              color: '#111827',
             }}
           />
           <button
@@ -291,13 +305,12 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
             style={{
               padding: '10px 18px',
               fontSize: '14px',
-              fontWeight: 600,
-              backgroundColor: 'var(--accent)',
-              color: 'var(--accent-text)',
+              fontWeight: 500,
+              backgroundColor: isCreating ? '#93c5fd' : '#2563eb',
+              color: '#ffffff',
               border: 'none',
-              borderRadius: '8px',
+              borderRadius: '6px',
               cursor: isCreating ? 'not-allowed' : 'pointer',
-              opacity: isCreating ? 0.7 : 1,
               whiteSpace: 'nowrap',
             }}
           >
@@ -305,12 +318,13 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
           </button>
         </div>
         {createError && (
-          <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '6px' }}>
+          <div style={{ color: '#dc2626', fontSize: '13px', marginTop: '6px' }}>
             {createError}
           </div>
         )}
       </form>
 
+feat/blue-theme-and-search
       <div
         style={{
           display: 'flex',
@@ -359,71 +373,46 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
           Загрузка списка товаров...
         </p>
       ) : filteredAndSortedProducts.length === 0 ? (
+
+      <ProductSearch value={searchQuery} onChange={setSearchQuery} />
+
+      {isLoading ? (
+        <p style={{ color: '#6b7280', padding: '20px 0' }}>Загрузка списка товаров...</p>
+      ) : products.length === 0 ? (
+        main
         <div
           style={{
-            padding: '36px 20px',
+            padding: '32px 20px',
             textAlign: 'center',
-            backgroundColor: 'var(--bg-subtle)',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            color: 'var(--text-secondary)',
+            backgroundColor: '#f9fafb',
+            border: '1px solid #e5e7eb',
+            borderRadius: '8px',
+            color: '#4b5563',
           }}
         >
-          {searchQuery.trim() || statusFilter !== 'all'
-            ? 'По выбранным фильтрам товары не найдены'
+          {searchQuery.trim()
+            ? `По запросу «${searchQuery.trim()}» товары не найдены`
             : 'Список товаров пока пуст. Добавьте первый товар через форму выше.'}
         </div>
       ) : (
         <div
           style={{
             overflowX: 'auto',
-            border: '1px solid var(--border-color)',
-            borderRadius: '10px',
-            backgroundColor: 'var(--bg-card)',
+            border: '1px solid #e5e7eb',
+            borderRadius: '8px',
+            backgroundColor: '#ffffff',
           }}
         >
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-subtle)' }}>
-                <th
-                  onClick={() => toggleSort('name')}
-                  style={{
-                    padding: '13px 16px',
-                    fontSize: '12px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.5px',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                  }}
-                >
-                  Название товара {sortField === 'name' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+              <tr style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: '#f9fafb' }}>
+                <th style={{ padding: '14px 16px', fontSize: '13px', color: '#4b5563' }}>
+                  Название товара
                 </th>
-                <th
-                  style={{
-                    padding: '13px 16px',
-                    fontSize: '12px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.5px',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  Статус
+                <th style={{ padding: '14px 16px', fontSize: '13px', color: '#4b5563' }}>
+                  Статус хранения
                 </th>
-                <th
-                  onClick={() => toggleSort('balance')}
-                  style={{
-                    padding: '13px 16px',
-                    fontSize: '12px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.5px',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    userSelect: 'none',
-                  }}
-                >
-                  Остаток {sortField === 'balance' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
-                </th>
+feat/blue-theme-and-search
               </tr>
             </thead>
             <tbody>
@@ -436,13 +425,34 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
                     borderBottom: '1px solid var(--border-color)',
                     cursor: 'pointer',
                     animationDelay: `${Math.min(index * 30, 300)}ms`,
+
+                <th style={{ padding: '14px 16px', fontSize: '13px', color: '#4b5563' }}>
+                  Текущий остаток
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((product) => (
+                <tr
+                  key={product.id}
+                  onClick={() => onSelectProduct(product.id)}
+                  style={{
+                    borderBottom: '1px solid #f3f4f6',
+                    cursor: 'pointer',
+                    transition: 'background-color 0.15s',
+                    main
                   }}
                 >
                   <td
                     style={{
                       padding: '14px 16px',
+feat/blue-theme-and-search
                       color: 'var(--accent)',
                       fontWeight: 600,
+
+                      color: '#2563eb',
+                      fontWeight: 500,
+                      main
                     }}
                   >
                     {product.name}
@@ -450,6 +460,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
                   <td style={{ padding: '14px 16px' }}>
                     <StatusBadge status={product.status} />
                   </td>
+feat/blue-theme-and-search
                   <td style={{ padding: '14px 16px', fontWeight: 600 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span>{product.balance} шт.</span>
@@ -479,6 +490,10 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
                         </span>
                       ) : null}
                     </div>
+
+                  <td style={{ padding: '14px 16px', color: '#111827', fontWeight: 500 }}>
+                    {product.balance} шт.
+main
                   </td>
                 </tr>
               ))}

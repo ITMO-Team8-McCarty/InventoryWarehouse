@@ -1,20 +1,18 @@
+feat/blue-theme-and-search
 import { useEffect, useState } from 'react';
+import { useState } from 'react';
+main
 import { ProductsPage } from './pages/ProductsPage';
 import { ProductDetailsPage } from './pages/ProductDetailsPage';
 import { OperationsPage } from './pages/OperationsPage';
 import { OperationFormsPage } from './pages/OperationFormsPage';
 
 type ActiveTab = 'products' | 'operations' | 'new-operation';
-type ThemeMode = 'light' | 'dark';
-
-export interface ToastData {
-  message: string;
-  type: 'success' | 'error';
-}
 
 function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
+feat/blue-theme-and-search
   const [toast, setToast] = useState<ToastData | null>(null);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -41,6 +39,7 @@ function App() {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
 
+main
   const openProductsTab = () => {
     setActiveTab('products');
     setSelectedProductId(null);
@@ -55,6 +54,7 @@ function App() {
     setActiveTab('new-operation');
     setSelectedProductId(null);
   };
+feat/blue-theme-and-search
     return (
     <div style={{ minHeight: '100vh', position: 'relative', color: 'var(--text-primary)' }}>
       <svg
@@ -143,20 +143,21 @@ function App() {
         </g>
       </svg>
             <header
+
+  return (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f3f4f6', fontFamily: 'sans-serif' }}>
+      <header
+        main
         style={{
-          backgroundColor: 'var(--bg-card)',
-          backdropFilter: 'blur(8px)',
-          borderBottom: '1px solid var(--border-color)',
-          padding: '14px 24px',
-          boxShadow: 'var(--shadow-sm)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
+          backgroundColor: '#1e293b',
+          color: '#ffffff',
+          padding: '16px 24px',
+          boxShadow: '0 1px 3px rgba(0, 0, 0, 0.1)',
         }}
       >
         <div
           style={{
-            maxWidth: '1040px',
+            maxWidth: '960px',
             margin: '0 auto',
             display: 'flex',
             alignItems: 'center',
@@ -167,47 +168,23 @@ function App() {
         >
           <div
             onClick={openProductsTab}
-            className="brand-heading"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              fontSize: '24px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
+            style={{ fontSize: '20px', fontWeight: 700, cursor: 'pointer', letterSpacing: '0.3px' }}
           >
-            <span
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--accent)',
-                color: 'var(--accent-text)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '16px',
-              }}
-            >
-              📦
-            </span>
-            <span className="brand-heading">InventarSklad</span>
+            InventarSklad
           </div>
 
-          <nav style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <nav style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
               onClick={openProductsTab}
               style={{
                 padding: '8px 14px',
                 fontSize: '14px',
-                fontWeight: 600,
-                backgroundColor: activeTab === 'products' ? 'var(--accent-soft)' : 'transparent',
-                color: activeTab === 'products' ? 'var(--accent)' : 'var(--text-secondary)',
+                backgroundColor: activeTab === 'products' ? '#3b82f6' : 'transparent',
+                color: '#ffffff',
                 border: '1px solid',
-                borderColor: activeTab === 'products' ? 'var(--accent)' : 'transparent',
-                borderRadius: '8px',
+                borderColor: activeTab === 'products' ? '#3b82f6' : '#475569',
+                borderRadius: '6px',
                 cursor: 'pointer',
               }}
             >
@@ -220,12 +197,11 @@ function App() {
               style={{
                 padding: '8px 14px',
                 fontSize: '14px',
-                fontWeight: 600,
-                backgroundColor: activeTab === 'operations' ? 'var(--accent-soft)' : 'transparent',
-                color: activeTab === 'operations' ? 'var(--accent)' : 'var(--text-secondary)',
+                backgroundColor: activeTab === 'operations' ? '#3b82f6' : 'transparent',
+                color: '#ffffff',
                 border: '1px solid',
-                borderColor: activeTab === 'operations' ? 'var(--accent)' : 'transparent',
-                borderRadius: '8px',
+                borderColor: activeTab === 'operations' ? '#3b82f6' : '#475569',
+                borderRadius: '6px',
                 cursor: 'pointer',
               }}
             >
@@ -236,96 +212,59 @@ function App() {
               type="button"
               onClick={openNewOperationTab}
               style={{
-                padding: '8px 16px',
+                padding: '8px 14px',
                 fontSize: '14px',
-                fontWeight: 600,
-                backgroundColor: 'var(--accent)',
-                color: 'var(--accent-text)',
-                border: 'none',
-                borderRadius: '8px',
+                backgroundColor: activeTab === 'new-operation' ? '#10b981' : '#059669',
+                color: '#ffffff',
+                border: '1px solid',
+                borderColor: activeTab === 'new-operation' ? '#34d399' : '#059669',
+                borderRadius: '6px',
                 cursor: 'pointer',
               }}
             >
               + Провести операцию
             </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title="Переключить тему оформления"
-              style={{
-                padding: '8px 12px',
-                fontSize: '14px',
-                backgroundColor: 'var(--bg-subtle)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                cursor: 'pointer',
-              }}
-            >
-              {theme === 'light' ? '🌙 Темная' : '☀️ Светлая'}
-            </button>
           </nav>
         </div>
       </header>
+feat/blue-theme-and-search
             <main style={{ maxWidth: '1040px', margin: '0 auto', padding: '28px 20px', position: 'relative', zIndex: 1 }}>
+
+      <main style={{ maxWidth: '960px', margin: '0 auto', padding: '28px 20px' }}>
+main
         <div
-          key={`${activeTab}-${selectedProductId ?? 'list'}`}
-          className="page-transition"
           style={{
-            backgroundColor: 'var(--bg-card)',
-            backdropFilter: 'blur(8px)',
+            backgroundColor: '#ffffff',
             padding: '24px',
-            borderRadius: '14px',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-md)',
+            borderRadius: '10px',
+            boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
           }}
         >
           {activeTab === 'new-operation' ? (
+feat/blue-theme-and-search
             <OperationFormsPage onNotify={showToast} />
+
+            <OperationFormsPage />
+main
           ) : activeTab === 'operations' ? (
-            <OperationsPage onNotify={showToast} />
+            <OperationsPage />
           ) : selectedProductId !== null ? (
             <ProductDetailsPage
               productId={selectedProductId}
               onBack={() => setSelectedProductId(null)}
-              onNotify={showToast}
             />
           ) : (
+feat/blue-theme-and-search
             <ProductsPage
               onSelectProduct={setSelectedProductId}
               onNotify={showToast}
             />
+
+            <ProductsPage onSelectProduct={setSelectedProductId} />
+main
           )}
         </div>
       </main>
-
-      {toast && (
-        <div
-          className="toast-banner"
-          style={{
-            position: 'fixed',
-            right: '24px',
-            bottom: '24px',
-            zIndex: 50,
-            padding: '13px 18px',
-            borderRadius: '10px',
-            backgroundColor: toast.type === 'success' ? 'var(--bg-card)' : 'var(--danger-soft)',
-            color: toast.type === 'success' ? 'var(--success)' : 'var(--danger)',
-            border: '1px solid',
-            borderColor: toast.type === 'success' ? 'var(--success)' : 'var(--danger)',
-            boxShadow: 'var(--shadow-md)',
-            fontSize: '14px',
-            fontWeight: 600,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <span>{toast.type === 'success' ? '✓' : '✕'}</span>
-          <span>{toast.message}</span>
-        </div>
-      )}
     </div>
   );
 }

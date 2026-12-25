@@ -13,6 +13,7 @@ import (
 )
 
 var ErrInsufficientStock = errors.New("insufficient stock")
+var ErrStatusMismatch = errors.New("status mismatch")
 
 type OperationRepository struct {
 	db *postgres.Database
@@ -29,6 +30,7 @@ func (r *OperationRepository) Create(
 	productID int64,
 	operationType model.OperationType,
 	quantity *int32,
+	fromStatus *model.ProductStatus,
 	toStatus *model.ProductStatus,
 ) (model.Operation, error) {
 	tx, err := r.db.Pool.Begin(ctx)
@@ -37,7 +39,7 @@ func (r *OperationRepository) Create(
 	}
 	defer tx.Rollback(context.Background())
 
-	err = lockProduct(ctx, tx, productID)
+	currentStatus, err := lockProduct(ctx, tx, productID)
 	if err != nil {
 		return model.Operation{}, fmt.Errorf("lock product: %w", err)
 	}
@@ -63,8 +65,12 @@ func (r *OperationRepository) Create(
 	}
 
 	if operationType == model.OperationTypeMove {
-		if toStatus == nil {
-			return model.Operation{}, errors.New("to_status is required")
+		if fromStatus == nil || toStatus == nil {
+			return model.Operation{}, errors.New("statuses are required")
+		}
+
+		if currentStatus != *fromStatus {
+			return model.Operation{}, ErrStatusMismatch
 		}
 
 		err = updateProductStatus(ctx, tx, productID, *toStatus)
@@ -79,6 +85,7 @@ func (r *OperationRepository) Create(
 		productID,
 		operationType,
 		quantity,
+		fromStatus,
 		toStatus,
 	)
 	if err != nil {
@@ -96,15 +103,17 @@ func lockProduct(
 	ctx context.Context,
 	tx pgx.Tx,
 	productID int64,
-) error {
-	var id int64
+) (model.ProductStatus, error) {
+	var status model.ProductStatus
 
-	return tx.QueryRow(ctx, `
-		SELECT id
-		FROM products
-		WHERE id = $1
-		FOR UPDATE
-	`, productID).Scan(&id)
+	err := tx.QueryRow(ctx, `
+        SELECT status
+        FROM products
+        WHERE id = $1
+        FOR UPDATE
+    `, productID).Scan(&status)
+
+	return status, err
 }
 
 func getProductBalance(
@@ -152,21 +161,21 @@ func insertOperation(
 	productID int64,
 	operationType model.OperationType,
 	quantity *int32,
+	fromStatus *model.ProductStatus,
 	toStatus *model.ProductStatus,
 ) (model.Operation, error) {
 	query := `
-		INSERT INTO operations (product_id, type, quantity, to_status)
-		VALUES ($1, $2, $3, $4)
-		RETURNING id, product_id, type, quantity, to_status, created_at
-	`
+        INSERT INTO operations
+            (product_id, type, quantity, from_status, to_status)
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING id, product_id, type, quantity,
+                  from_status, to_status, created_at
+    `
 
 	return scanOperation(tx.QueryRow(
-		ctx,
-		query,
-		productID,
-		operationType,
-		quantity,
-		toStatus,
+		ctx, query,
+		productID, operationType, quantity,
+		fromStatus, toStatus,
 	))
 }
 
@@ -175,7 +184,7 @@ func (r *OperationRepository) GetByProductID(
 	productID int64,
 ) ([]model.Operation, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, product_id, type, quantity, to_status, created_at
+		SELECT id, product_id, type, quantity, from_status, to_status, created_at
 		FROM operations
 		WHERE product_id = $1
 		ORDER BY created_at DESC, id DESC
@@ -193,7 +202,7 @@ func (r *OperationRepository) GetAll(
 	ctx context.Context,
 ) ([]model.Operation, error) {
 	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, product_id, type, quantity, to_status, created_at
+		SELECT id, product_id, type, quantity, from_status, to_status, created_at
 		FROM operations
 		ORDER BY created_at DESC, id DESC
 	`)
@@ -209,6 +218,7 @@ func (r *OperationRepository) GetAll(
 func scanOperation(row pgx.Row) (model.Operation, error) {
 	var operation model.Operation
 	var quantity pgtype.Int4
+	var fromStatus pgtype.Text
 	var toStatus pgtype.Text
 
 	err := row.Scan(
@@ -216,6 +226,7 @@ func scanOperation(row pgx.Row) (model.Operation, error) {
 		&operation.ProductID,
 		&operation.Type,
 		&quantity,
+		&fromStatus,
 		&toStatus,
 		&operation.CreatedAt,
 	)
@@ -228,10 +239,17 @@ func scanOperation(row pgx.Row) (model.Operation, error) {
 		operation.Quantity = &value
 	}
 
+	if fromStatus.Valid {
+		value := model.ProductStatus(fromStatus.String)
+		operation.FromStatus = &value
+	}
+
 	if toStatus.Valid {
 		value := model.ProductStatus(toStatus.String)
 		operation.ToStatus = &value
 	}
+
+	operation.CreatedAt = operation.CreatedAt.UTC()
 
 	return operation, nil
 }
@@ -251,6 +269,5 @@ func scanOperations(rows pgx.Rows) ([]model.Operation, error) {
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate operations: %w", err)
 	}
-
 	return operations, nil
 }

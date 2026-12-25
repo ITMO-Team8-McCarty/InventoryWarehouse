@@ -11,10 +11,11 @@ const (
 )
 
 type Operation struct {
-	ID        int64          `json:"id"`
-	ProductID int64          `json:"product_id"`
-	Type      OperationType  `json:"type"`
-	Quantity  *int32         `json:"quantity"`
-	ToStatus  *ProductStatus `json:"to_status"`
-	CreatedAt time.Time      `json:"created_at"`
+	ID         int64          `json:"id"`
+	ProductID  int64          `json:"product_id"`
+	Type       OperationType  `json:"type"`
+	Quantity   *int32         `json:"quantity"`
+	FromStatus *ProductStatus `json:"from_status"`
+	ToStatus   *ProductStatus `json:"to_status"`
+	CreatedAt  time.Time      `json:"created_at"`
 }

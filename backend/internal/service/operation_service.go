@@ -12,6 +12,7 @@ import (
 )
 
 var ErrInsufficientStock = repository.ErrInsufficientStock
+var ErrStatusMismatch = repository.ErrStatusMismatch
 
 type OperationService struct {
 	repo *repository.OperationRepository
@@ -30,6 +31,7 @@ func (s *OperationService) Create(
 	productID int64,
 	operationType model.OperationType,
 	quantity *int32,
+	fromStatus *model.ProductStatus,
 	toStatus *model.ProductStatus,
 ) (model.Operation, error) {
 	operation, err := s.repo.Create(
@@ -37,8 +39,10 @@ func (s *OperationService) Create(
 		productID,
 		operationType,
 		quantity,
+		fromStatus,
 		toStatus,
 	)
+
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return model.Operation{}, ErrProductNotFound
