@@ -26,10 +26,9 @@ func main() {
 	}
 
 	if err := migrations.Up(cfg.Postgres); err != nil {
-    	logger.Fatal("Failed to apply migrations", zap.Error(err))
+		logger.Fatal("Failed to apply migrations", zap.Error(err))
 	}
 
-	
 	db, err := postgres.New(cfg.Postgres)
 	if err != nil {
 		logger.Fatal("Failed to connect to PostgreSQL")
@@ -38,37 +37,33 @@ func main() {
 	defer db.Close()
 	logger.Info("Connected to PostgreSQL")
 
-	
 	productRepo := repository.NewProductRepository(db)
 	operationRepo := repository.NewOperationRepository(db)
-	
-	
+
 	productService := service.NewProductService(
 		productRepo,
 		operationRepo,
 	)
-	
+
 	operationService := service.NewOperationService(operationRepo)
-	
-	
+
 	productHandler := handler.NewProductHandler(productService)
 	operationHandler := handler.NewOperationHandler(operationService)
-	
+
 	mux := http.NewServeMux()
-	
+
 	productHandler.RegisterRoutes(mux)
 	operationHandler.RegisterRoutes(mux)
-	
-	
+
 	address := fmt.Sprintf("%s:%d", cfg.HttpHost, cfg.HttpPort)
-	
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		logger.Info("Health check")
 		utils.WriteJSON(w, http.StatusOK, map[string]string{
 			"status": "ok",
 		})
 	})
-	
+
 	logger.Info(
 		"Server started",
 		zap.String("address", address),

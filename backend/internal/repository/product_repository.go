@@ -43,6 +43,7 @@ func (r *ProductRepository) Create(
 		return model.Product{}, fmt.Errorf("create product: %w", err)
 	}
 
+	product.CreatedAt = product.CreatedAt.UTC()
 	return product, nil
 }
 
@@ -79,6 +80,7 @@ func (r *ProductRepository) GetAll(
 			return nil, fmt.Errorf("scan product: %w", err)
 		}
 
+		product.CreatedAt = product.CreatedAt.UTC()
 		products = append(products, product)
 	}
 
@@ -115,6 +117,8 @@ func (r *ProductRepository) GetByID(
 
 		return model.Product{}, fmt.Errorf("get product: %w", err)
 	}
+	
+	product.CreatedAt = product.CreatedAt.UTC()
 
 	return product, nil
 }
