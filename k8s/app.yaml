@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: warehouse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: warehouse
+  template:
+    metadata:
+      labels:
+        app: warehouse
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      initContainers:
+        - name: frontend
+          image: warehouse-frontend:local
+          imagePullPolicy: Never
+          volumeMounts:
+            - name: web
+              mountPath: /web
+      containers:
+        - name: backend
+          image: warehouse-backend:local
+          imagePullPolicy: Never
+          envFrom:
+            - secretRef:
+                name: warehouse-db
+          env:
+            - name: HTTP_HOST
+              value: "0.0.0.0"
+            - name: POSTGRES_HOST
+              value: postgres
+            - name: POSTGRES_PORT
+              value: "5432"
+          volumeMounts:
+            - name: web
+              mountPath: /app/web/dist
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 3
+      volumes:
+        - name: web
+          emptyDir: {}
