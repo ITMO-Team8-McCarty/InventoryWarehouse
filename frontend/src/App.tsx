@@ -15,6 +15,7 @@ interface ToastData {
 
 function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
+  const [reservationProduct, setReservationProduct] = useState<number>();
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
 
@@ -43,21 +44,26 @@ function App() {
   };
 
   const openProductsTab = () => {
+    setToast(null);
     setActiveTab('products');
     setSelectedProductId(null);
   };
 
   const openOperationsTab = () => {
+    setToast(null);
     setActiveTab('operations');
     setSelectedProductId(null);
   };
 
-  const openReservationsTab = () => {
+  const openReservationsTab = (productId?: number) => {
+    setToast(null);
+    setReservationProduct(productId);
     setActiveTab('reservations');
     setSelectedProductId(null);
   };
 
   const openNewOperationTab = () => {
+    setToast(null);
     setActiveTab('new-operation');
     setSelectedProductId(null);
   };
@@ -134,7 +140,7 @@ function App() {
           <path d="M 160 368 C 380 368, 520 178, 720 178 C 920 178, 1060 368, 1280 368" />
         </g>
       </svg>
-            <header
+      <header
         style={{
           backgroundColor: 'var(--bg-card)',
           backdropFilter: 'blur(8px)',
@@ -226,7 +232,7 @@ function App() {
 
             <button
               type="button"
-              onClick={openReservationsTab}
+              onClick={() => openReservationsTab()}
               style={{
                 padding: '8px 14px',
                 fontSize: '14px',
@@ -293,11 +299,11 @@ function App() {
           }}
         >
           {activeTab === 'new-operation' ? (
-            <OperationFormsPage onNotify={showToast} />
+            <OperationFormsPage onReserve={openReservationsTab} onNotify={showToast} />
           ) : activeTab === 'operations' ? (
             <OperationsPage onNotify={showToast} />
           ) : activeTab === 'reservations' ? (
-            <ReservationsPage onNotify={showToast} />
+            <ReservationsPage initialProductId={reservationProduct} onNotify={showToast} />
           ) : selectedProductId !== null ? (
             <ProductDetailsPage
               productId={selectedProductId}
@@ -315,7 +321,7 @@ function App() {
 
       {toast && (
         <div
-          className="toast-banner"
+          role="status" className="toast-banner"
           style={{
             position: 'fixed',
             right: '24px',

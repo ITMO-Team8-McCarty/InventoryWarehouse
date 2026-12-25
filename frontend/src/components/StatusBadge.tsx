@@ -1,3 +1,4 @@
+import { statusNames } from '../utils/status';
 import type { ProductStatus } from '../types/product';
 
 interface StatusBadgeProps {
@@ -6,22 +7,19 @@ interface StatusBadgeProps {
 
 const STATUS_CONFIG: Record<
   ProductStatus,
-  { label: string; bg: string; color: string; border: string }
+  { bg: string; color: string; border: string }
 > = {
   in_stock: {
-    label: 'В наличии',
     bg: '#e6f4ea',
     color: '#137333',
     border: '#ceead6',
   },
   issued: {
-    label: 'Выдан',
     bg: '#fce8e6',
     color: '#c5221f',
     border: '#fad2cf',
   },
   reserved: {
-    label: 'Зарезервирован',
     bg: '#fef7e0',
     color: '#b06000',
     border: '#feefc3',
@@ -30,7 +28,6 @@ const STATUS_CONFIG: Record<
 
 export function StatusBadge({ status }: StatusBadgeProps) {
   const config = STATUS_CONFIG[status] || {
-    label: status,
     bg: '#f1f3f4',
     color: '#3c4043',
     border: '#dadce0',
@@ -50,7 +47,7 @@ export function StatusBadge({ status }: StatusBadgeProps) {
         whiteSpace: 'nowrap',
       }}
     >
-      {config.label}
+      {statusNames[status] ?? status}
     </span>
   );
 }

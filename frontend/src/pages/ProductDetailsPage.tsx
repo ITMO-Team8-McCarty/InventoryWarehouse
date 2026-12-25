@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
-import type { OperationType, ProductDetails, ProductStatus } from '../types/product';
+import { useResource } from '../hooks/useResource';
+import { LoadError } from '../components/LoadError';
+import { transition } from '../utils/status';
+import { useCallback, useState } from 'react';
+import type { OperationType } from '../types/product';
 import { deleteProduct, getProductDetails } from '../api/products';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -9,11 +12,7 @@ interface ProductDetailsPageProps {
   onNotify?: (message: string, type?: 'success' | 'error') => void;
 }
 
-const STATUS_LABELS: Record<ProductStatus, string> = {
-  in_stock: 'В наличии',
-  issued: 'Выдан',
-  reserved: 'Зарезервирован',
-};
+const OP_TYPE_COLORS = {income: 'var(--success)', outcome: 'var(--danger)', move: 'var(--accent)'};
 
 const OPERATION_LABELS: Record<OperationType, string> = {
   income: 'Приход',
@@ -36,35 +35,10 @@ function formatDate(isoString: string): string {
 }
 
 export function ProductDetailsPage({ productId, onBack, onNotify }: ProductDetailsPageProps) {
-  const [product, setProduct] = useState<ProductDetails | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-
+  const load = useCallback(() => getProductDetails(productId), [productId]);
+  const { data: product, loading: isLoading, error, reload } = useResource(load);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-
-  useEffect(() => {
-    let isCancelled = false;
-    setIsLoading(true);
-    setNotFound(false);
-    setConfirmDelete(false);
-
-    getProductDetails(productId).then((data) => {
-      if (!isCancelled) {
-        if (!data) {
-          setNotFound(true);
-          setProduct(null);
-        } else {
-          setProduct(data);
-        }
-        setIsLoading(false);
-      }
-    });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [productId]);
 
   const handleDelete = async () => {
     if (!product) return;
@@ -104,7 +78,8 @@ export function ProductDetailsPage({ productId, onBack, onNotify }: ProductDetai
     return <p style={{ color: 'var(--text-muted)' }}>Загрузка карточки товара...</p>;
   }
 
-  if (notFound || !product) {
+  if (error) return <>{backButton}<LoadError message={error} retry={reload}/></>;
+  if (!product) {
     return (
       <div>
         <div style={{ marginBottom: '20px' }}>{backButton}</div>
@@ -123,7 +98,7 @@ export function ProductDetailsPage({ productId, onBack, onNotify }: ProductDetai
       </div>
     );
   }
-    return (
+  return (
     <div>
       <div
         style={{
@@ -208,7 +183,7 @@ export function ProductDetailsPage({ productId, onBack, onNotify }: ProductDetai
           {product.name}
         </h2>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '14px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))', gap: '14px' }}>
           <div style={{ padding: '12px', backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Уникальный ID</div>
             <div style={{ fontSize: '16px', fontWeight: 700, marginTop: '4px', color: 'var(--text-primary)' }}>#{product.id}</div>
@@ -284,10 +259,10 @@ export function ProductDetailsPage({ productId, onBack, onNotify }: ProductDetai
                   }}
                 >
                   <td style={{ padding: '14px 16px', color: 'var(--text-secondary)' }}>{formatDate(op.created_at)}</td>
-                  <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-primary)' }}>{OPERATION_LABELS[op.type]}</td>
+                  <td style={{ padding: '14px 16px', fontWeight: 600, color: OP_TYPE_COLORS[op.type] }}>{OPERATION_LABELS[op.type]}</td>
                   <td style={{ padding: '14px 16px', color: 'var(--text-primary)' }}>
                     {op.type === 'move'
-                      ? `Новый статус: ${op.to_status ? STATUS_LABELS[op.to_status] : '—'}`
+                      ? transition(op)
                       : `${op.type === 'income' ? '+' : '−'}${op.quantity ?? 0} шт.`}
                   </td>
                 </tr>

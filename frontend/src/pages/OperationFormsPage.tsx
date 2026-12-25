@@ -1,403 +1,172 @@
-import { useEffect, useState } from 'react';
-import type { OperationType, Product, ProductStatus } from '../types/product';
-import {
-  ApiValidationError,
-  createProductOperation,
-  getAvailableStatuses,
-  searchProducts,
-} from '../api/products';
+import { useState } from 'react';
+import { ApiValidationError, createProductOperation, getAvailableStatuses, searchProducts } from '../api/products';
+import { ProductPicker } from '../components/ProductPicker';
+import { LoadError } from '../components/LoadError';
 import { StatusBadge } from '../components/StatusBadge';
+import { useResource } from '../hooks/useResource';
+import type { OperationType, ProductStatus } from '../types/product';
+import { statusNames, transition } from '../utils/status';
 
-interface OperationFormsPageProps {
-  onNotify?: (message: string, type?: 'success' | 'error') => void;
+interface Props {
+  onNotify: (message: string, type?: 'success' | 'error') => void;
+  onReserve: (productId?: number) => void;
 }
 
-const STATUS_LABELS: Record<ProductStatus, string> = {
-  in_stock: 'В наличии',
-  issued: 'Выдан',
-  reserved: 'Зарезервирован',
+const actions = {
+  income: ['Приход товара', 'Оформить приход'],
+  outcome: ['Списание товара', 'Списать товар'],
+  move: ['Перемещение товара', 'Изменить статус'],
 };
 
-const TAB_TITLES: Record<OperationType, string> = {
-  income: 'Приход товара',
-  outcome: 'Списание товара',
-  move: 'Перемещение товара',
-};
+async function loadForm() {
+  const [products, statuses] = await Promise.all([searchProducts(), getAvailableStatuses()]);
+  return { products, statuses };
+}
 
-export function OperationFormsPage({ onNotify }: OperationFormsPageProps) {
-  const [activeOperation, setActiveOperation] = useState<OperationType>('income');
-  const [products, setProducts] = useState<Product[]>([]);
-  const [statuses, setStatuses] = useState<ProductStatus[]>(['in_stock', 'issued', 'reserved']);
+export function OperationFormsPage({ onNotify, onReserve }: Props) {
+  const {data, loading, error, reload} = useResource(loadForm);
+  const [type, setType] = useState<OperationType>('income');
+  const [productId, setProductId] = useState<number>();
+  const [quantity, setQuantity] = useState('');
+  const [target, setTarget] = useState<ProductStatus | ''>('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [success, setSuccess] = useState('');
+  const product = data?.products.find(p => p.id === productId);
+  const busy = saving || loading;
+  const isMove = type === 'move';
 
-  const [selectedProductId, setSelectedProductId] = useState<string>('');
-  const [quantityInput, setQuantityInput] = useState<string>('');
-  const [toStatus, setToStatus] = useState<ProductStatus>('issued');
+  function reset() {
+    setErrors({});
+    setSuccess('');
+    setTarget('');
+    setQuantity('');
+  }
 
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [generalError, setGeneralError] = useState<string>('');
-  const [successMessage, setSuccessMessage] = useState<string>('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const loadData = async () => {
-    const [productsList, statusesList] = await Promise.all([
-      searchProducts(''),
-      getAvailableStatuses(),
-    ]);
-    setProducts(productsList);
-    setStatuses(statusesList);
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const selectedProduct = products.find((p) => p.id === Number(selectedProductId)) || null;
-
-  const handleSwitchOperation = (type: OperationType) => {
-    setActiveOperation(type);
-    setFieldErrors({});
-    setGeneralError('');
-    setSuccessMessage('');
-
-    if (selectedProduct && type === 'move') {
-      const nextStatus = statuses.find((s) => s !== selectedProduct.status);
-      if (nextStatus) setToStatus(nextStatus);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setSuccess('');
+    const invalid: Record<string, string> = {};
+    if (!product) invalid.product = 'Выберите товар из результатов поиска.';
+    const count = Number(quantity);
+    if (isMove) {
+      if (!target || target === product?.status) invalid.to_status = 'Выберите другой статус.';
+    } else if (!Number.isInteger(count) || count < 1 || count > 100000) {
+      invalid.quantity = 'Введите целое число от 1 до 100 000.';
+    } else if (type === 'outcome' && product && count > product.available) {
+      invalid.quantity = 'Нельзя списать больше доступного остатка. Доступно ' + product.available + ' шт.';
     }
-  };
-
-  const handleProductChange = (newId: string) => {
-    setSelectedProductId(newId);
-    setFieldErrors({});
-    setGeneralError('');
-    setSuccessMessage('');
-
-    const found = products.find((p) => p.id === Number(newId));
-    if (found && activeOperation === 'move') {
-      const nextStatus = statuses.find((s) => s !== found.status);
-      if (nextStatus) setToStatus(nextStatus);
-    }
-  };
-
-  const validateForm = (): boolean => {
-    const errors: Record<string, string> = {};
-
-    if (!selectedProduct) {
-      errors.product = 'Пожалуйста, выберите товар из списка';
-    }
-
-    if (activeOperation === 'income' || activeOperation === 'outcome') {
-      const num = Number(quantityInput);
-      if (!quantityInput.trim() || !Number.isInteger(num) || num < 1 || num > 100000) {
-        errors.quantity = 'Введите целое положительное число от 1 до 100 000';
-      } else if (
-        activeOperation === 'outcome' &&
-        selectedProduct &&
-        num > selectedProduct.available
-      ) {
-        errors.quantity = `Нельзя списать больше доступного остатка (${selectedProduct.available} шт.)`;
-      }
-    }
-
-    if (activeOperation === 'move') {
-      if (!toStatus) {
-        errors.to_status = 'Выберите новый статус хранения';
-      } else if (selectedProduct && toStatus === selectedProduct.status) {
-        errors.to_status = 'Новый статус должен отличаться от текущего статуса товара';
-      }
-    }
-
-    setFieldErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setGeneralError('');
-    setSuccessMessage('');
-
-    if (!validateForm() || !selectedProduct) return;
-
-    setIsSubmitting(true);
+    setErrors(invalid);
+    if (!product || Object.keys(invalid).length) return;
+    setSaving(true);
     try {
-      if (activeOperation === 'move') {
-        await createProductOperation(selectedProduct.id, {
-          type: 'move',
-          from_status: selectedProduct.status,
-          to_status: toStatus,
-        });
+      if (type === 'move') {
+        if (!target) return;
+        const change = {from_status: product.status, to_status: target};
+        await createProductOperation(product.id, {type, ...change});
+        setSuccess(transition(change) + '. Остаток не изменился.');
       } else {
-        await createProductOperation(selectedProduct.id, {
-          type: activeOperation,
-          quantity: Number(quantityInput),
-        });
+        await createProductOperation(product.id, {type, quantity: count});
+        setSuccess((type === 'income' ? 'Поступило ' : 'Списано ') + count + ' шт.');
       }
-
-      await loadData();
-      setQuantityInput('');
-      setFieldErrors({});
-      setSuccessMessage(`Операция «${TAB_TITLES[activeOperation]}» успешно выполнена!`);
-      onNotify?.(`Операция «${TAB_TITLES[activeOperation]}» выполнена`, 'success');
+      setQuantity('');
+      setTarget('');
+      onNotify('Операция записана в журнал');
+      reload();
     } catch (err) {
       if (err instanceof ApiValidationError) {
-        setGeneralError(err.message);
-        const mapped: Record<string, string> = {};
-        for (const item of err.fields) mapped[item.field] = item.message;
-        setFieldErrors(mapped);
-      } else {
-        setGeneralError('Не удалось выполнить операцию. Попробуйте еще раз.');
-      }
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-    return (
+        const fields: Record<string, string> = {};
+        for (const f of err.fields) fields[f.field] = f.message;
+        if (!fields.quantity && !fields.to_status) fields.form = fields.from_status || err.message;
+        setErrors(fields);
+        if (fields.from_status || err.status === 404 || err.code === 'insufficient_stock') {
+          setTarget('');
+          reload();
+        }
+      } else setErrors({form: err instanceof Error ? err.message : 'Не удалось сохранить операцию.'});
+    } finally { setSaving(false); }
+  }
+
+  return (
     <div>
-      <div style={{ marginBottom: '20px' }}>
-        <h2 style={{ margin: '0 0 6px 0', color: 'var(--text-primary)' }}>
-          Оформление складских операций
-        </h2>
-        <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
-          Выберите тип действия, укажите товар и заполните параметры операции (лимит: до 100 000 шт.)
-        </p>
+      <h2 style={{margin: '0 0 18px'}}>Оформление складских операций</h2>
+      <div className="operation-tabs">
+        {(Object.keys(actions) as OperationType[]).map(key =>
+          <button key={key} type="button" className="light-button" disabled={saving}
+            aria-pressed={key === type} onClick={() => {setType(key); reset();}}>
+            {actions[key][0]}
+          </button>)}
       </div>
-
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '24px' }}>
-        {(['income', 'outcome', 'move'] as OperationType[]).map((type) => {
-          const isActive = activeOperation === type;
-          return (
-            <button
-              key={type}
-              type="button"
-              onClick={() => handleSwitchOperation(type)}
-              style={{
-                padding: '10px 18px',
-                fontSize: '14px',
-                fontWeight: 600,
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: isActive ? 'var(--accent)' : 'var(--border-color)',
-                backgroundColor: isActive ? 'var(--accent)' : 'var(--bg-subtle)',
-                color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                cursor: 'pointer',
-              }}
-            >
-              {TAB_TITLES[type]}
+      {error && <LoadError message={error} retry={reload} />}
+      {!data && loading && <p>Загрузка товаров…</p>}
+      {success && <p role="status" className="save-result">{success}</p>}
+      {data && (
+        <div className="operation-layout">
+          <form noValidate onSubmit={submit} className="operation-form">
+            <label htmlFor="product-select">Товар</label>
+            <ProductPicker products={data.products} selected={product}
+              onSelect={item => {setProductId(item?.id); reset();}}
+              disabled={busy} invalid={!!errors.product} />
+            {errors.product && <div role="alert">{errors.product}</div>}
+            {product && <div className="balance-line">
+              <span>Остаток <b>{product.balance}</b> · В резерве <b>{product.reserved_quantity}</b> · Доступно <b>{product.available} шт.</b></span>
+            </div>}
+            {isMove ? (
+              <>
+                <div className="current-status">Текущий статус
+                  {product ? <StatusBadge status={product.status}/> : <span>Выберите товар</span>}
+                </div>
+                <label htmlFor="status-select">Новый статус хранения</label>
+                <select id="status-select" className="field" disabled={busy || !product}
+                  value={target} onChange={e => {
+                    setTarget(e.target.value as ProductStatus | ''); setErrors({}); setSuccess('');
+                  }}>
+                  <option value="">Выберите новый статус</option>
+                  {data.statuses.filter(s => s !== product?.status).map(s =>
+                    <option key={s} value={s}>{statusNames[s]}</option>)}
+                </select>
+                {errors.to_status && <div role="alert">{errors.to_status}</div>}
+                {product && target && <div className="status-preview">
+                  {transition({from_status: product.status, to_status: target})}
+                </div>}
+              </>
+            ) : (
+              <>
+                <label htmlFor="quantity-input">Количество, шт.</label>
+                <input id="quantity-input" className="field" type="number" step={1} min={1} max={100000}
+                  disabled={busy} placeholder="От 1 до 100 000" value={quantity}
+                  onChange={e => {setQuantity(e.target.value); setErrors({}); setSuccess('');}}/>
+                {errors.quantity && <div role="alert">{errors.quantity}</div>}
+              </>
+            )}
+            {errors.form && <div role="alert">{errors.form}</div>}
+            <button type="submit" className="primary-button" disabled={busy}>
+              {saving ? 'Сохранение…' : actions[type][1]}
             </button>
-          );
-        })}
-      </div>
-
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          maxWidth: '520px',
-          padding: '24px',
-          backgroundColor: 'var(--bg-subtle)',
-          border: '1px solid var(--border-color)',
-          borderRadius: '12px',
-        }}
-      >
-        <h3 style={{ marginTop: 0, marginBottom: '18px', fontSize: '18px', color: 'var(--text-primary)' }}>
-          {TAB_TITLES[activeOperation]}
-        </h3>
-
-        <div style={{ marginBottom: '16px' }}>
-          <label
-            htmlFor="product-select"
-            style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: 'var(--text-secondary)' }}
-          >
-            Товар
-          </label>
-          <select
-            id="product-select"
-            value={selectedProductId}
-            onChange={(e) => handleProductChange(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '10px 12px',
-              fontSize: '15px',
-              borderRadius: '8px',
-              border: '1px solid',
-              borderColor: fieldErrors.product ? 'var(--danger)' : 'var(--border-color)',
-              backgroundColor: 'var(--bg-card)',
-              color: 'var(--text-primary)',
-              outline: 'none',
-            }}
-          >
-            <option value="">-- Выберите товар --</option>
-            {products.map((product) => (
-              <option key={product.id} value={product.id}>
-                {product.name} (доступно: {product.available} из {product.balance} шт.)
-              </option>
-            ))}
-          </select>
-          {fieldErrors.product && (
-            <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '4px' }}>
-              {fieldErrors.product}
-            </div>
-          )}
+          </form>
+          <aside className="operation-help">
+            {isMove ? <>
+              <h3>Что изменится при перемещении?</h3>
+              <p>Изменится статус всей позиции. Остаток и доступное количество останутся прежними.</p>
+              <p><b>На складе</b> — товар находится на хранении.</p>
+              <p><b>Выдано</b> — товар передали в пользование. Для уменьшения остатка оформите списание.</p>
+              <p><b>В резерве</b> — отметка в карточке. Чтобы отложить конкретное количество, создайте резерв.</p>
+              <button type="button" className="light-button" disabled={busy}
+                onClick={() => onReserve(product?.id)}>Перейти к резервам →</button>
+            </> : <>
+              <h3>{type === 'income' ? 'Приёмка на склад' : 'Списание со склада'}</h3>
+              <p>{type === 'income'
+                ? 'Укажите, сколько единиц поступило. Это количество прибавится к текущему остатку.'
+                : 'Списать можно только доступные единицы. В них не входят активные резервы.'}</p>
+              {product && <p>Статус хранения <StatusBadge status={product.status}/></p>}
+              {product && Number.isInteger(Number(quantity)) && Number(quantity) > 0 &&
+                Number(quantity) <= 100000 && (type === 'income' || Number(quantity) <= product.available) &&
+                <p className="status-preview">Остаток после операции — {product.balance + (type === 'income' ? 1 : -1) * Number(quantity)} шт.</p>}
+            </>}
+          </aside>
         </div>
-
-        {selectedProduct && (
-          <div
-            style={{
-              padding: '12px 14px',
-              marginBottom: '16px',
-              backgroundColor: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '8px',
-              fontSize: '13px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: '8px',
-            }}
-          >
-            <span style={{ color: 'var(--text-secondary)' }}>
-              Всего: <strong style={{ color: 'var(--text-primary)' }}>{selectedProduct.balance}</strong> ·
-              В резерве: <strong style={{ color: 'var(--warning)' }}>{selectedProduct.reserved_quantity}</strong> ·
-              Доступно: <strong style={{ color: 'var(--success)' }}>{selectedProduct.available} шт.</strong>
-            </span>
-            <StatusBadge status={selectedProduct.status} />
-          </div>
-        )}
-
-        {activeOperation === 'move' ? (
-          <div style={{ marginBottom: '20px' }}>
-            <label
-              htmlFor="status-select"
-              style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: 'var(--text-secondary)' }}
-            >
-              Новый статус хранения
-            </label>
-            <select
-              id="status-select"
-              value={toStatus}
-              onChange={(e) => {
-                setToStatus(e.target.value as ProductStatus);
-                setFieldErrors({});
-              }}
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                fontSize: '15px',
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: fieldErrors.to_status ? 'var(--danger)' : 'var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--text-primary)',
-                outline: 'none',
-              }}
-            >
-              {statuses.map((st) => (
-                <option
-                  key={st}
-                  value={st}
-                  disabled={selectedProduct ? st === selectedProduct.status : false}
-                >
-                  {STATUS_LABELS[st] || st}
-                  {selectedProduct && st === selectedProduct.status ? ' (текущий)' : ''}
-                </option>
-              ))}
-            </select>
-            {fieldErrors.to_status && (
-              <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '4px' }}>
-                {fieldErrors.to_status}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div style={{ marginBottom: '20px' }}>
-            <label
-              htmlFor="quantity-input"
-              style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: 'var(--text-secondary)' }}
-            >
-              Количество (шт., от 1 до 100 000)
-            </label>
-            <input
-              id="quantity-input"
-              type="number"
-              min={1}
-              max={100000}
-              step={1}
-              value={quantityInput}
-              onChange={(e) => {
-                setQuantityInput(e.target.value);
-                setFieldErrors({});
-              }}
-              placeholder="Введите целое число от 1 до 100 000"
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                fontSize: '15px',
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: fieldErrors.quantity ? 'var(--danger)' : 'var(--border-color)',
-                backgroundColor: 'var(--bg-card)',
-                color: 'var(--text-primary)',
-                outline: 'none',
-              }}
-            />
-            {fieldErrors.quantity && (
-              <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '4px' }}>
-                {fieldErrors.quantity}
-              </div>
-            )}
-          </div>
-        )}
-
-        {generalError && (
-          <div
-            style={{
-              padding: '12px',
-              marginBottom: '16px',
-              backgroundColor: 'var(--danger-soft)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '8px',
-              color: 'var(--danger)',
-              fontSize: '14px',
-            }}
-          >
-            {generalError}
-          </div>
-        )}
-
-        {successMessage && (
-          <div
-            style={{
-              padding: '12px',
-              marginBottom: '16px',
-              backgroundColor: 'var(--success-soft)',
-              border: '1px solid var(--border-color)',
-              borderRadius: '8px',
-              color: 'var(--success)',
-              fontSize: '14px',
-            }}
-          >
-            {successMessage}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          style={{
-            width: '100%',
-            padding: '12px 16px',
-            fontSize: '15px',
-            fontWeight: 600,
-            backgroundColor: 'var(--accent)',
-            color: 'var(--accent-text)',
-            border: 'none',
-            borderRadius: '8px',
-            cursor: isSubmitting ? 'not-allowed' : 'pointer',
-            opacity: isSubmitting ? 0.7 : 1,
-          }}
-        >
-          {isSubmitting ? 'Выполнение...' : `Подтвердить: ${TAB_TITLES[activeOperation]}`}
-        </button>
-      </form>
+      )}
     </div>
   );
 }

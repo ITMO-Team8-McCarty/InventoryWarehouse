@@ -12,7 +12,7 @@ export function ProductSearch({
   onSelectSuggestion,
 }: ProductSearchProps) {
   return (
-    <div style={{ flex: 1, minWidth: '240px' }}>
+    <div style={{ flex: 1, minWidth: "min(240px, 100%)" }}>
       <div style={{ position: 'relative' }}>
         <span
           style={{
@@ -27,7 +27,7 @@ export function ProductSearch({
         >
           🔍
         </span>
-        <input
+        <input aria-label="Поиск товаров"
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}

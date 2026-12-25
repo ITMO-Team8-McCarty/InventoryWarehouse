@@ -1,6 +1,8 @@
+import { useResource } from '../hooks/useResource';
+import { LoadError } from '../components/LoadError';
 import { useEffect, useMemo, useState } from 'react';
 import type { Product, ProductStatus } from '../types/product';
-import { ApiValidationError, createProduct, getProducts } from '../api/products';
+import { ApiValidationError, createProduct, searchProducts } from '../api/products';
 import { ProductSearch } from '../components/ProductSearch';
 import { StatusBadge } from '../components/StatusBadge';
 import { findClosestProductName } from '../utils/fuzzyMatch';
@@ -16,165 +18,129 @@ type SortOrder = 'asc' | 'desc';
 
 const PAGE_LIMIT = 10;
 
-export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
-  const [searchQuery, setSearchQuery] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('search') || '';
+function sortProducts(rows: Product[], field: SortField, order: SortOrder) {
+  const direction = order === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const diff = field === 'name'
+      ? a.name.localeCompare(b.name, 'ru', { numeric: true })
+      : a[field] - b[field];
+    return direction * diff || a.id - b.id;
   });
+}
 
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
+function readFilters() {
+  const params = new URLSearchParams(location.search);
+  const status = params.get('status');
+  const field = params.get('sort');
+  const page = Number(params.get('page'));
+  return {
+    query: params.get('search') || '',
+    status: status === 'issued' || status === 'reserved' || status === 'in_stock' ? status : 'all',
+    field: field === 'available' || field === 'balance' ? field : 'name',
+    order: params.get('order') === 'desc' ? 'desc' : 'asc',
+    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+  } as const;
+}
 
-  const [products, setProducts] = useState<Product[]>([]);
-  const [allProductNames, setAllProductNames] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [sortField, setSortField] = useState<SortField>('name');
-  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
-
+export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
+  const [initial] = useState(readFilters);
+  const [searchQuery, setSearchQuery] = useState(initial.query);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initial.status);
+  const [sortField, setSortField] = useState<SortField>(initial.field);
+  const [sortOrder, setSortOrder] = useState<SortOrder>(initial.order);
+  const [requestedPage, setPage] = useState(initial.page);
   const [newProductName, setNewProductName] = useState('');
   const [createError, setCreateError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [newId, setNewId] = useState<number>();
+  const { data, error, loading: isLoading, reload } = useResource(searchProducts);
+
+  // Сервер возвращает весь каталог без limit. Сначала ищем и сортируем,
+  // затем выбираем страницу. Ввод в строке поиска не вызывает fetch.
+  const products = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (data ?? []).filter(p => p.name.toLowerCase().includes(q));
+  }, [data, searchQuery]);
+  const sorted = useMemo(() => sortProducts(
+    statusFilter === 'all' ? products : products.filter(p => p.status === statusFilter),
+    sortField, sortOrder
+  ), [products, statusFilter, sortField, sortOrder]);
+  const pages = Math.max(1, Math.ceil(sorted.length / PAGE_LIMIT));
+  const page = Math.min(requestedPage, pages);
+  const filteredAndSortedProducts = sorted.slice((page - 1) * PAGE_LIMIT, page * PAGE_LIMIT);
+  const hasMore = page < pages;
 
   useEffect(() => {
+    if (!data || isLoading) return;
     const url = new URL(window.location.href);
-    const trimmed = searchQuery.trim();
-    if (trimmed) {
-      url.searchParams.set('search', trimmed);
-    } else {
-      url.searchParams.delete('search');
+    const filters = {
+      search: searchQuery.trim(), status: statusFilter === 'all' ? '' : statusFilter,
+      sort: sortField === 'name' ? '' : sortField, order: sortOrder === 'asc' ? '' : sortOrder,
+      page: page === 1 ? '' : String(page),
+    };
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
     }
-    window.history.replaceState({}, '', url.toString());
-  }, [searchQuery]);
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  }, [data, isLoading, searchQuery, statusFilter, sortField, sortOrder, page]);
 
-  const handleSearchChange = (newValue: string) => {
-    setSearchQuery(newValue);
+  const handleSearchChange = (value: string) => {
+    setSuggestion(null);
+    setSearchQuery(value);
     setPage(1);
   };
 
-  const loadProducts = async (query: string, currentPage: number) => {
-    setIsLoading(true);
-    try {
-      const offset = (currentPage - 1) * PAGE_LIMIT;
-      const [pagedData, fullListData] = await Promise.all([
-        getProducts({ search: query.trim() || undefined, limit: PAGE_LIMIT, offset }),
-        query.trim() ? getProducts({}) : Promise.resolve(null),
-      ]);
-      setProducts(pagedData.items);
-      setHasMore(pagedData.hasMore);
-      setAllProductNames((fullListData ? fullListData.items : pagedData.items).map((p) => p.name));
-    } catch {
-      onNotify?.('Не удалось загрузить товары', 'error');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
+  const [searchSuggestion, setSuggestion] = useState<string | null>(null);
   useEffect(() => {
-    let isCancelled = false;
-    setIsLoading(true);
+    const q = searchQuery.trim();
+    const timer = setTimeout(() => {
+      setSuggestion(data && !products.length && q.length >= 2 && q.length <= 200
+        ? findClosestProductName(q, data.map(p => p.name)) : null);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery, data, products]);
 
-    const offset = (page - 1) * PAGE_LIMIT;
-    Promise.all([
-      getProducts({ search: searchQuery.trim() || undefined, limit: PAGE_LIMIT, offset }),
-      searchQuery.trim() ? getProducts({}) : Promise.resolve(null),
-    ])
-      .then(([pagedData, fullListData]) => {
-        if (!isCancelled) {
-          setProducts(pagedData.items);
-          setHasMore(pagedData.hasMore);
-          setAllProductNames((fullListData ? fullListData.items : pagedData.items).map((p) => p.name));
-          setIsLoading(false);
-        }
-      })
-      .catch(() => {
-        if (!isCancelled) {
-          setIsLoading(false);
-          onNotify?.('Ошибка загрузки списка товаров', 'error');
-        }
-      });
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [searchQuery, page]);
-
-  const searchSuggestion = useMemo(() => {
-    if (isLoading || products.length > 0 || !searchQuery.trim()) {
-      return null;
-    }
-    return findClosestProductName(searchQuery, allProductNames);
-  }, [isLoading, products.length, searchQuery, allProductNames]);
-
-  const stats = useMemo(() => {
-    const totalPositions = products.length;
-    const totalUnits = products.reduce((sum, p) => sum + p.balance, 0);
-    const totalAvailable = products.reduce((sum, p) => sum + p.available, 0);
-    const lowStockCount = products.filter((p) => p.available < 5).length;
-    return { totalPositions, totalUnits, totalAvailable, lowStockCount };
-  }, [products]);
-
-  const filteredAndSortedProducts = useMemo(() => {
-    const byStatus =
-      statusFilter === 'all'
-        ? products
-        : products.filter((p) => p.status === statusFilter);
-
-    return [...byStatus].sort((a, b) => {
-      if (sortField === 'name') {
-        const cmp = a.name.localeCompare(b.name, 'ru');
-        return sortOrder === 'asc' ? cmp : -cmp;
-      }
-      if (sortField === 'available') {
-        return sortOrder === 'asc' ? a.available - b.available : b.available - a.available;
-      }
-      return sortOrder === 'asc' ? a.balance - b.balance : b.balance - a.balance;
-    });
-  }, [products, statusFilter, sortField, sortOrder]);
+  const stats = useMemo(() => ({
+    totalPositions: sorted.length,
+    totalUnits: sorted.reduce((sum, p) => sum + p.balance, 0),
+    totalAvailable: sorted.reduce((sum, p) => sum + p.available, 0),
+    lowStockCount: sorted.filter(p => p.available < 5).length,
+  }), [sorted]);
 
   const toggleSort = (field: SortField) => {
-    if (sortField === field) {
-      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortField(field);
-      setSortOrder('asc');
-    }
+    setPage(1);
+    setSortOrder(field === sortField && sortOrder === 'asc' ? 'desc' : 'asc');
+    setSortField(field);
   };
 
-  const handleCreateProduct = async (e: React.FormEvent) => {
+  async function handleCreateProduct(e: React.FormEvent) {
     e.preventDefault();
+    if (isCreating || isLoading) return;
     setCreateError('');
-
     const trimmed = newProductName.trim();
-    if (!trimmed) {
-      setCreateError('Введите название товара');
-      return;
-    }
-    if (trimmed.length > 200) {
-      setCreateError('Название не должно превышать 200 символов');
-      return;
-    }
-
+    if (!trimmed) return setCreateError('Введите название товара');
+    if (Array.from(trimmed).length > 200) return setCreateError('Название не должно превышать 200 символов');
     setIsCreating(true);
     try {
-      await createProduct(trimmed);
-      onNotify?.(`Товар «${trimmed}» добавлен на склад`, 'success');
+      const item = await createProduct(trimmed);
+      const rows = sortProducts([...(data ?? []), item], sortField, sortOrder);
+      setSearchQuery('');
+      setStatusFilter('all');
+      setPage(Math.floor(rows.findIndex(p => p.id === item.id) / PAGE_LIMIT) + 1);
+      setNewId(item.id);
       setNewProductName('');
-      await loadProducts(searchQuery, page);
+      onNotify?.('Товар «' + item.name + '» добавлен', 'success');
+      reload();
     } catch (err) {
-      if (err instanceof ApiValidationError) {
-        setCreateError(err.fields[0]?.message || err.message);
-      } else {
-        setCreateError('Ошибка при создании товара. Проверьте соединение с сервером.');
-      }
-    } finally {
-      setIsCreating(false);
-    }
-  };
-    const kpiCards = [
+      setCreateError(err instanceof ApiValidationError ? err.fields[0]?.message || err.message :
+        err instanceof Error ? err.message : 'Не удалось создать товар.');
+    } finally { setIsCreating(false); }
+  }
+
+  const kpiCards = [
     {
-      label: 'Позиций на странице',
+      label: 'Найдено позиций',
       value: `${stats.totalPositions} поз.`,
       accent: 'var(--accent)',
       bg: 'var(--accent-soft)',
@@ -195,7 +161,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
       icon: '✅',
     },
     {
-      label: 'Низкий доступный (< 5)',
+      label: 'Доступно менее 5 шт.',
       value: `${stats.lowStockCount} поз.`,
       accent: stats.lowStockCount > 0 ? 'var(--warning)' : 'var(--text-muted)',
       bg: stats.lowStockCount > 0 ? 'var(--warning-soft)' : 'var(--bg-subtle)',
@@ -207,17 +173,17 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
     { id: 'all', label: 'Все', count: products.length },
     {
       id: 'in_stock',
-      label: 'В наличии',
+      label: 'На складе',
       count: products.filter((p) => p.status === 'in_stock').length,
     },
     {
       id: 'reserved',
-      label: 'Зарезервированы',
+      label: 'В резерве',
       count: products.filter((p) => p.status === 'reserved').length,
     },
     {
       id: 'issued',
-      label: 'Выданы',
+      label: 'Выдано',
       count: products.filter((p) => p.status === 'issued').length,
     },
   ];
@@ -233,7 +199,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
         </p>
       </div>
 
-      <div
+      {!error && <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
@@ -280,7 +246,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
             </div>
           </div>
         ))}
-      </div>
+      </div>}
 
       <form
         onSubmit={handleCreateProduct}
@@ -295,7 +261,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <input
             type="text"
-            value={newProductName}
+            aria-label="Название нового товара" disabled={isCreating} value={newProductName}
             onChange={(e) => {
               setNewProductName(e.target.value);
               setCreateError('');
@@ -316,7 +282,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
           />
           <button
             type="submit"
-            disabled={isCreating}
+            disabled={isCreating || isLoading || !!error}
             style={{
               padding: '10px 18px',
               fontSize: '14px',
@@ -353,7 +319,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
         <ProductSearch
           value={searchQuery}
           onChange={handleSearchChange}
-          suggestion={searchSuggestion}
+          suggestion={!products.length && searchQuery.trim() ? searchSuggestion : null}
           onSelectSuggestion={(name) => handleSearchChange(name)}
         />
 
@@ -364,7 +330,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setStatusFilter(tab.id)}
+                onClick={() => {setStatusFilter(tab.id); setPage(1);}}
                 style={{
                   padding: '8px 12px',
                   fontSize: '13px',
@@ -383,7 +349,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
           })}
         </div>
       </div>
-            {isLoading ? (
+      {error ? <LoadError message={error} retry={reload}/> : isLoading ? (
         <p style={{ color: 'var(--text-muted)', padding: '20px 0' }}>
           Загрузка списка товаров...
         </p>
@@ -437,7 +403,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
                     color: 'var(--text-muted)',
                   }}
                 >
-                  Статус
+                  Статус хранения
                 </th>
                 <th
                   onClick={() => toggleSort('balance')}
@@ -462,7 +428,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
                     color: 'var(--text-muted)',
                   }}
                 >
-                  В резерве
+                  Резерв, шт.
                 </th>
                 <th
                   onClick={() => toggleSort('available')}
@@ -481,15 +447,15 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
               </tr>
             </thead>
             <tbody>
-              {filteredAndSortedProducts.map((product, index) => (
+              {filteredAndSortedProducts.map(product => (
                 <tr
                   key={product.id}
+                  data-new={product.id === newId}
                   onClick={() => onSelectProduct(product.id)}
-                  className="table-row-hover row-cascade"
+                  className="table-row-hover"
                   style={{
                     borderBottom: '1px solid var(--border-color)',
                     cursor: 'pointer',
-                    animationDelay: `${Math.min(index * 30, 300)}ms`,
                   }}
                 >
                   <td
@@ -499,7 +465,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
                       fontWeight: 600,
                     }}
                   >
-                    {product.name}
+                    <button className="name-button" type="button">{product.name}</button>
                   </td>
                   <td style={{ padding: '14px 16px' }}>
                     <StatusBadge status={product.status} />
@@ -547,7 +513,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
         </div>
       )}
 
-      {/* Панель серверной пагинации */}
+      {!error && sorted.length > 0 && (
       <div
         style={{
           marginTop: '18px',
@@ -559,14 +525,14 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
         }}
       >
         <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-          Страница <strong>{page}</strong> (показано {filteredAndSortedProducts.length} из макс. {PAGE_LIMIT} на странице)
+          Страница <strong>{page} из {pages}</strong> · Показано {filteredAndSortedProducts.length} из {sorted.length}
         </div>
 
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             type="button"
             disabled={page <= 1 || isLoading}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            onClick={() => setPage(page - 1)}
             style={{
               padding: '8px 14px',
               fontSize: '13px',
@@ -585,7 +551,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
           <button
             type="button"
             disabled={!hasMore || isLoading}
-            onClick={() => setPage((p) => p + 1)}
+            onClick={() => setPage(page + 1)}
             style={{
               padding: '8px 14px',
               fontSize: '13px',
@@ -602,6 +568,7 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }
