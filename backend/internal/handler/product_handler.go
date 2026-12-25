@@ -8,18 +8,14 @@ import (
 
 	"inventorywarehouse/internal/service"
 	"inventorywarehouse/internal/utils"
-
-	"github.com/jackc/pgx/v5"
 )
 
 type ProductHandler struct {
 	service *service.ProductService
 }
 
-func NewProductHandler(service *service.ProductService) *ProductHandler {
-	return &ProductHandler{
-		service: service,
-	}
+func NewProductHandler(s *service.ProductService) *ProductHandler {
+	return &ProductHandler{service: s}
 }
 
 func (h *ProductHandler) RegisterRoutes(mux *http.ServeMux) {
@@ -31,48 +27,45 @@ func (h *ProductHandler) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (h *ProductHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var request struct {
+	var body struct {
 		Name string `json:"name"`
 	}
-
-	if err := utils.DecodeJSON(r, &request); err != nil {
+	if utils.DecodeJSON(r, &body) != nil {
 		utils.WriteValidationError(w, "body", "Некорректный JSON")
 		return
 	}
-
-	request.Name = strings.TrimSpace(request.Name)
-
-	if request.Name == "" {
-		utils.WriteValidationError(w, "name", "Название не должно быть пустым")
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" || utf8.RuneCountInString(body.Name) > 200 || strings.ContainsRune(body.Name, 0) {
+		utils.WriteValidationError(w, "name", "Укажите название от 1 до 200 символов")
 		return
 	}
-
-	if utf8.RuneCountInString(request.Name) > 200 {
-		utils.WriteValidationError(w, "name", "Максимальная длина названия — 200 символов")
-		return
-	}
-
-	product, err := h.service.Create(r.Context(), request.Name)
+	p, err := h.service.Create(r.Context(), body.Name)
 	if err != nil {
-		utils.WriteError(w, http.StatusInternalServerError,
-			"internal_error", "Внутренняя ошибка сервера", nil)
+		utils.WriteError(w, 500, "internal_error", "Внутренняя ошибка сервера", nil)
 		return
 	}
-
-	utils.WriteJSON(w, http.StatusCreated, product)
+	utils.WriteJSON(w, http.StatusCreated, p)
 }
 
 func (h *ProductHandler) GetAll(w http.ResponseWriter, r *http.Request) {
-	search := r.URL.Query().Get("search")
-
-	products, err := h.service.GetAll(r.Context(), search)
-	if err != nil {
-		utils.WriteError(w, http.StatusInternalServerError,
-			"internal_error", "Внутренняя ошибка сервера", nil)
+	page, ok := parsePage(w, r)
+	if !ok {
 		return
 	}
+	products, err := h.service.GetAll(r.Context(), page.search, page.fetchLimit(), page.offset)
+	if err != nil {
+		utils.WriteError(w, 500, "internal_error", "Внутренняя ошибка сервера", nil)
+		return
+	}
+	utils.WriteJSON(w, http.StatusOK, pageItems(w, page, products))
+}
 
-	utils.WriteJSON(w, http.StatusOK, products)
+func productError(w http.ResponseWriter, err error) {
+	if errors.Is(err, service.ErrProductNotFound) {
+		utils.WriteError(w, 404, "not_found", "Товар не найден", nil)
+	} else {
+		utils.WriteError(w, 500, "internal_error", "Внутренняя ошибка сервера", nil)
+	}
 }
 
 func (h *ProductHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -81,22 +74,12 @@ func (h *ProductHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		utils.WriteValidationError(w, "id", "Некорректный идентификатор товара")
 		return
 	}
-
-	product, err := h.service.GetByID(r.Context(), id)
+	p, err := h.service.GetByID(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, service.ErrProductNotFound) ||
-			errors.Is(err, pgx.ErrNoRows) {
-			utils.WriteError(w, http.StatusNotFound,
-				"not_found", "Товар не найден", nil)
-			return
-		}
-
-		utils.WriteError(w, http.StatusInternalServerError,
-			"internal_error", "Внутренняя ошибка сервера", nil)
+		productError(w, err)
 		return
 	}
-
-	utils.WriteJSON(w, http.StatusOK, product)
+	utils.WriteJSON(w, http.StatusOK, p)
 }
 
 func (h *ProductHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -105,24 +88,13 @@ func (h *ProductHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		utils.WriteValidationError(w, "id", "Некорректный идентификатор товара")
 		return
 	}
-
-	err = h.service.Delete(r.Context(), id)
-	if err != nil {
-		if errors.Is(err, service.ErrProductNotFound) {
-			utils.WriteError(w, http.StatusNotFound,
-				"not_found", "Товар не найден", nil)
-			return
-		}
-
-		utils.WriteError(w, http.StatusInternalServerError,
-			"internal_error", "Внутренняя ошибка сервера", nil)
+	if err := h.service.Delete(r.Context(), id); err != nil {
+		productError(w, err)
 		return
 	}
-
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *ProductHandler) GetStatuses(w http.ResponseWriter, r *http.Request) {
-	statuses := h.service.GetStatuses()
-	utils.WriteJSON(w, http.StatusOK, statuses)
+	utils.WriteJSON(w, http.StatusOK, h.service.GetStatuses())
 }

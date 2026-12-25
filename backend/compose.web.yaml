@@ -1,0 +1,4 @@
+services:
+  backend:
+    volumes:
+      - ../frontend/dist:/app/web/dist:ro

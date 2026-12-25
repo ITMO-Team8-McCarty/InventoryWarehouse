@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"inventorywarehouse/internal/db/postgres"
@@ -16,126 +15,61 @@ type ProductRepository struct {
 }
 
 func NewProductRepository(db *postgres.Database) *ProductRepository {
-	return &ProductRepository{
-		db: db,
-	}
+	return &ProductRepository{db: db}
 }
 
-func (r *ProductRepository) Create(
-	ctx context.Context,
-	name string,
-) (model.Product, error) {
-	query := `
-		INSERT INTO products (name)
-		VALUES ($1)
-		RETURNING id, name, status, created_at
-	`
-
-	var product model.Product
-
-	err := r.db.Pool.QueryRow(ctx, query, name).Scan(
-		&product.ID,
-		&product.Name,
-		&product.Status,
-		&product.CreatedAt,
-	)
+func (r *ProductRepository) Create(ctx context.Context, name string) (model.Product, error) {
+	var p model.Product
+	err := r.db.Pool.QueryRow(ctx, `
+		INSERT INTO products (name) VALUES ($1) RETURNING id, name, status, created_at
+	`, name).Scan(&p.ID, &p.Name, &p.Status, &p.CreatedAt)
 	if err != nil {
 		return model.Product{}, fmt.Errorf("create product: %w", err)
 	}
-
-	product.CreatedAt = product.CreatedAt.UTC()
-	return product, nil
+	p.CreatedAt = p.CreatedAt.UTC()
+	return p, nil
 }
 
-func (r *ProductRepository) GetAll(
-	ctx context.Context,
-	search string,
-) ([]model.Product, error) {
-	query := `
-		SELECT id, name, status, balance, created_at
-		FROM product_balances
-		WHERE name ILIKE '%' || $1 || '%'
-		ORDER BY id
-	`
+const selectProducts = `
+	SELECT id, name, balance, status, reserved_quantity, available, created_at
+	FROM product_balances
+`
 
-	rows, err := r.db.Pool.Query(ctx, query, search)
+func scanProduct(row pgx.Row) (model.Product, error) {
+	var p model.Product
+	err := row.Scan(&p.ID, &p.Name, &p.Balance, &p.Status, &p.ReservedQuantity, &p.Available, &p.CreatedAt)
+	if err != nil {
+		return model.Product{}, fmt.Errorf("scan product: %w", err)
+	}
+	p.CreatedAt = p.CreatedAt.UTC()
+	return p, nil
+}
+
+func (r *ProductRepository) GetByID(ctx context.Context, id int64) (model.Product, error) {
+	return scanProduct(r.db.Pool.QueryRow(ctx, selectProducts+" WHERE id = $1", id))
+}
+
+func (r *ProductRepository) GetAll(ctx context.Context, search string, limit, offset int64) ([]model.Product, error) {
+	rows, err := r.db.Pool.Query(ctx, selectProducts+`
+		WHERE strpos(lower(name), lower($1::text)) > 0
+		ORDER BY id LIMIT NULLIF($2::bigint, 0) OFFSET $3
+	`, search, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("get products: %w", err)
 	}
 	defer rows.Close()
-
-	products := make([]model.Product, 0)
-
+	items := make([]model.Product, 0)
 	for rows.Next() {
-		var product model.Product
-
-		err := rows.Scan(
-			&product.ID,
-			&product.Name,
-			&product.Status,
-			&product.Balance,
-			&product.CreatedAt,
-		)
+		p, err := scanProduct(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan product: %w", err)
+			return nil, err
 		}
-
-		product.CreatedAt = product.CreatedAt.UTC()
-		products = append(products, product)
+		items = append(items, p)
 	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate products: %w", err)
-	}
-
-	return products, nil
+	return items, rows.Err()
 }
 
-func (r *ProductRepository) GetByID(
-	ctx context.Context,
-	id int64,
-) (model.Product, error) {
-	query := `
-		SELECT id, name, status, balance, created_at
-		FROM product_balances
-		WHERE id = $1
-	`
-
-	var product model.Product
-
-	err := r.db.Pool.QueryRow(ctx, query, id).Scan(
-		&product.ID,
-		&product.Name,
-		&product.Status,
-		&product.Balance,
-		&product.CreatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return model.Product{}, pgx.ErrNoRows
-		}
-
-		return model.Product{}, fmt.Errorf("get product: %w", err)
-	}
-	
-	product.CreatedAt = product.CreatedAt.UTC()
-
-	return product, nil
-}
-
-func (r *ProductRepository) Delete(
-	ctx context.Context,
-	id int64,
-) (bool, error) {
-	query := `
-		DELETE FROM products
-		WHERE id = $1
-	`
-
-	commandTag, err := r.db.Pool.Exec(ctx, query, id)
-	if err != nil {
-		return false, fmt.Errorf("delete product: %w", err)
-	}
-
-	return commandTag.RowsAffected() > 0, nil
+func (r *ProductRepository) Delete(ctx context.Context, id int64) (bool, error) {
+	tag, err := r.db.Pool.Exec(ctx, "DELETE FROM products WHERE id = $1", id)
+	return tag.RowsAffected() > 0, err
 }
