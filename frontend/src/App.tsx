@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { OperationType } from './types/product';
 import { ProductsPage } from './pages/ProductsPage';
 import { ProductDetailsPage } from './pages/ProductDetailsPage';
 import { OperationsPage } from './pages/OperationsPage';
@@ -16,8 +15,6 @@ export interface ToastData {
 function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('products');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
-  const [quickOpProductId, setQuickOpProductId] = useState<number | null>(null);
-  const [quickOpType, setQuickOpType] = useState<OperationType>('income');
   const [toast, setToast] = useState<ToastData | null>(null);
 
   const [theme, setTheme] = useState<ThemeMode>(() => {
@@ -55,20 +52,10 @@ function App() {
   };
 
   const openNewOperationTab = () => {
-    setQuickOpProductId(null);
-    setQuickOpType('income');
     setActiveTab('new-operation');
     setSelectedProductId(null);
   };
-
-  const handleQuickOperation = (productId: number, type: OperationType) => {
-    setQuickOpProductId(productId);
-    setQuickOpType(type);
-    setActiveTab('new-operation');
-    setSelectedProductId(null);
-  };
-
-  return (
+    return (
     <div style={{ minHeight: '100vh', position: 'relative', color: 'var(--text-primary)' }}>
       <svg
         viewBox="0 0 1440 650"
@@ -126,7 +113,7 @@ function App() {
           <path d="M232 -20 C 282 70, 402 60, 452 150 C 502 240, 622 210, 732 290" />
         </g>
       </svg>
-            
+
       <svg
         viewBox="0 0 1440 260"
         fill="none"
@@ -155,8 +142,7 @@ function App() {
           <path d="M 160 368 C 380 368, 520 178, 720 178 C 920 178, 1060 368, 1280 368" />
         </g>
       </svg>
-
-      <header
+            <header
         style={{
           backgroundColor: 'var(--bg-card)',
           backdropFilter: 'blur(8px)',
@@ -282,8 +268,7 @@ function App() {
           </nav>
         </div>
       </header>
-
-      <main style={{ maxWidth: '1040px', margin: '0 auto', padding: '28px 20px', position: 'relative', zIndex: 1 }}>
+            <main style={{ maxWidth: '1040px', margin: '0 auto', padding: '28px 20px', position: 'relative', zIndex: 1 }}>
         <div
           key={`${activeTab}-${selectedProductId ?? 'list'}`}
           className="page-transition"
@@ -297,11 +282,7 @@ function App() {
           }}
         >
           {activeTab === 'new-operation' ? (
-            <OperationFormsPage
-              initialProductId={quickOpProductId}
-              initialOperationType={quickOpType}
-              onNotify={showToast}
-            />
+            <OperationFormsPage onNotify={showToast} />
           ) : activeTab === 'operations' ? (
             <OperationsPage onNotify={showToast} />
           ) : selectedProductId !== null ? (
@@ -313,7 +294,6 @@ function App() {
           ) : (
             <ProductsPage
               onSelectProduct={setSelectedProductId}
-              onQuickOperation={handleQuickOperation}
               onNotify={showToast}
             />
           )}

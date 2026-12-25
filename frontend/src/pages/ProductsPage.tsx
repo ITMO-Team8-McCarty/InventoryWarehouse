@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { OperationType, Product, ProductStatus } from '../types/product';
+import type { Product, ProductStatus } from '../types/product';
 import { ApiValidationError, createProduct, searchProducts } from '../api/products';
 import { ProductSearch } from '../components/ProductSearch';
 import { StatusBadge } from '../components/StatusBadge';
+import { findClosestProductName } from '../utils/fuzzyMatch';
 
 interface ProductsPageProps {
   onSelectProduct: (productId: number) => void;
-  onQuickOperation: (productId: number, type: OperationType) => void;
   onNotify?: (message: string, type?: 'success' | 'error') => void;
 }
 
@@ -14,13 +14,14 @@ type StatusFilter = 'all' | ProductStatus;
 type SortField = 'name' | 'balance';
 type SortOrder = 'asc' | 'desc';
 
-export function ProductsPage({
-  onSelectProduct,
-  onQuickOperation,
-  onNotify,
-}: ProductsPageProps) {
-  const [searchQuery, setSearchQuery] = useState('');
+export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
+  const [searchQuery, setSearchQuery] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('search') || '';
+  });
+
   const [products, setProducts] = useState<Product[]>([]);
+  const [allProductNames, setAllProductNames] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -31,10 +32,25 @@ export function ProductsPage({
   const [createError, setCreateError] = useState('');
   const [isCreating, setIsCreating] = useState(false);
 
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const trimmed = searchQuery.trim();
+    if (trimmed) {
+      url.searchParams.set('search', trimmed);
+    } else {
+      url.searchParams.delete('search');
+    }
+    window.history.replaceState({}, '', url.toString());
+  }, [searchQuery]);
+
   const loadProducts = async (query: string) => {
     setIsLoading(true);
-    const result = await searchProducts(query);
+    const [result, fullList] = await Promise.all([
+      searchProducts(query),
+      query.trim() ? searchProducts('') : Promise.resolve(null),
+    ]);
     setProducts(result);
+    setAllProductNames((fullList ?? result).map((p) => p.name));
     setIsLoading(false);
   };
 
@@ -42,9 +58,13 @@ export function ProductsPage({
     let isCancelled = false;
     setIsLoading(true);
 
-    searchProducts(searchQuery).then((result) => {
+    Promise.all([
+      searchProducts(searchQuery),
+      searchQuery.trim() ? searchProducts('') : Promise.resolve(null),
+    ]).then(([result, fullList]) => {
       if (!isCancelled) {
         setProducts(result);
+        setAllProductNames((fullList ?? result).map((p) => p.name));
         setIsLoading(false);
       }
     });
@@ -53,6 +73,13 @@ export function ProductsPage({
       isCancelled = true;
     };
   }, [searchQuery]);
+
+  const searchSuggestion = useMemo(() => {
+    if (isLoading || products.length > 0 || !searchQuery.trim()) {
+      return null;
+    }
+    return findClosestProductName(searchQuery, allProductNames);
+  }, [isLoading, products.length, searchQuery, allProductNames]);
 
   const stats = useMemo(() => {
     const totalPositions = products.length;
@@ -116,7 +143,6 @@ export function ProductsPage({
       setIsCreating(false);
     }
   };
-
     const kpiCards = [
     {
       label: 'Всего наименований',
@@ -174,7 +200,7 @@ export function ProductsPage({
           Управление товарами склада
         </h2>
         <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
-          Отслеживайте остатки, фильтруйте по статусам или запускайте операции прямо из таблицы
+          Отслеживайте остатки, фильтруйте по статусам или нажмите на товар для просмотра карточки
         </p>
       </div>
 
@@ -189,6 +215,7 @@ export function ProductsPage({
         {kpiCards.map((card) => (
           <div
             key={card.label}
+            className="kpi-card"
             style={{
               padding: '16px',
               backgroundColor: 'var(--bg-subtle)',
@@ -289,12 +316,17 @@ export function ProductsPage({
           display: 'flex',
           gap: '12px',
           flexWrap: 'wrap',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           justifyContent: 'space-between',
           marginBottom: '16px',
         }}
       >
-        <ProductSearch value={searchQuery} onChange={setSearchQuery} />
+        <ProductSearch
+          value={searchQuery}
+          onChange={setSearchQuery}
+          suggestion={searchSuggestion}
+          onSelectSuggestion={(name) => setSearchQuery(name)}
+        />
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {filterTabs.map((tab) => {
@@ -322,7 +354,6 @@ export function ProductsPage({
           })}
         </div>
       </div>
-
             {isLoading ? (
         <p style={{ color: 'var(--text-muted)', padding: '20px 0' }}>
           Загрузка списка товаров...
@@ -393,47 +424,33 @@ export function ProductsPage({
                 >
                   Остаток {sortField === 'balance' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
                 </th>
-                <th
-                  style={{
-                    padding: '13px 16px',
-                    fontSize: '12px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.5px',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  Быстрые действия
-                </th>
               </tr>
             </thead>
             <tbody>
-              {filteredAndSortedProducts.map((product) => (
+              {filteredAndSortedProducts.map((product, index) => (
                 <tr
                   key={product.id}
-                  className="table-row-hover"
-                  style={{ borderBottom: '1px solid var(--border-color)' }}
+                  onClick={() => onSelectProduct(product.id)}
+                  className="table-row-hover row-cascade"
+                  style={{
+                    borderBottom: '1px solid var(--border-color)',
+                    cursor: 'pointer',
+                    animationDelay: `${Math.min(index * 30, 300)}ms`,
+                  }}
                 >
                   <td
-                    onClick={() => onSelectProduct(product.id)}
                     style={{
                       padding: '14px 16px',
                       color: 'var(--accent)',
                       fontWeight: 600,
-                      cursor: 'pointer',
                     }}
                   >
                     {product.name}
                   </td>
-                  <td
-                    onClick={() => onSelectProduct(product.id)}
-                    style={{ padding: '14px 16px', cursor: 'pointer' }}
-                  >
+                  <td style={{ padding: '14px 16px' }}>
                     <StatusBadge status={product.status} />
                   </td>
-                  <td
-                    onClick={() => onSelectProduct(product.id)}
-                    style={{ padding: '14px 16px', fontWeight: 600, cursor: 'pointer' }}
-                  >
+                  <td style={{ padding: '14px 16px', fontWeight: 600 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span>{product.balance} шт.</span>
                       {product.balance === 0 ? (
@@ -461,60 +478,6 @@ export function ProductsPage({
                           Мало
                         </span>
                       ) : null}
-                    </div>
-                  </td>
-                                    <td style={{ padding: '14px 16px' }}>
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => onQuickOperation(product.id, 'income')}
-                        style={{
-                          padding: '5px 10px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          backgroundColor: 'var(--success-soft)',
-                          color: 'var(--success)',
-                          border: '1px solid var(--border-color)',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        + Приход
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onQuickOperation(product.id, 'outcome')}
-                        disabled={product.balance === 0}
-                        style={{
-                          padding: '5px 10px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          backgroundColor: 'var(--danger-soft)',
-                          color: 'var(--danger)',
-                          border: '1px solid var(--border-color)',
-                          borderRadius: '6px',
-                          cursor: product.balance === 0 ? 'not-allowed' : 'pointer',
-                          opacity: product.balance === 0 ? 0.45 : 1,
-                        }}
-                      >
-                        − Списание
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onQuickOperation(product.id, 'move')}
-                        style={{
-                          padding: '5px 10px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          backgroundColor: 'var(--accent-soft)',
-                          color: 'var(--accent)',
-                          border: '1px solid var(--border-color)',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ⇄ Статус
-                      </button>
                     </div>
                   </td>
                 </tr>
