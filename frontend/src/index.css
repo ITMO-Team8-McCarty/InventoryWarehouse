@@ -56,6 +56,7 @@ body,
 button,
 input,
 select,
+textarea,
 table,
 th,
 td,
@@ -67,7 +68,7 @@ h1,
 h2,
 h3,
 .brand-heading {
-  font-family: 'LINE Seed JP', 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 body {
@@ -80,41 +81,6 @@ body {
 h2 {
   font-size: 23px !important;
   font-weight: 700;
-  line-height: 1.25;
-}
-
-
-body,
-button,
-input,
-select,
-table,
-th,
-td,
-p,
-span,
-div,
-label {
-  font-family: 'Baskervville', Georgia, 'Times New Roman', serif;
-}
-
-body {
-  margin: 0;
-  background-color: var(--bg-page);
-  color: var(--text-primary);
-  transition: background-color 0.25s ease, color 0.25s ease;
-}
-
-h1,
-h2,
-h3,
-.brand-heading {
-  font-family: 'Bodoni Moda', Georgia, 'Times New Roman', serif;
-  letter-spacing: 0.3px;
-}
-
-h2 {
-  font-size: 26px !important;
   line-height: 1.25;
 }
 
