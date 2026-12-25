@@ -11,56 +11,29 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var ErrInsufficientStock = repository.ErrInsufficientStock
 var ErrStatusMismatch = repository.ErrStatusMismatch
+var ErrInsufficientStock = repository.ErrInsufficientStock
 
 type OperationService struct {
 	repo *repository.OperationRepository
 }
 
-func NewOperationService(
-	repo *repository.OperationRepository,
-) *OperationService {
-	return &OperationService{
-		repo: repo,
-	}
+func NewOperationService(repo *repository.OperationRepository) *OperationService {
+	return &OperationService{repo: repo}
 }
 
-func (s *OperationService) Create(
-	ctx context.Context,
-	productID int64,
-	operationType model.OperationType,
-	quantity *int32,
-	fromStatus *model.ProductStatus,
-	toStatus *model.ProductStatus,
-) (model.Operation, error) {
-	operation, err := s.repo.Create(
-		ctx,
-		productID,
-		operationType,
-		quantity,
-		fromStatus,
-		toStatus,
-	)
-
+func (s *OperationService) Create(ctx context.Context, productID int64, kind model.OperationType,
+	quantity *int32, from, to *model.ProductStatus) (model.Operation, error) {
+	op, err := s.repo.Create(ctx, productID, kind, quantity, from, to)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.Operation{}, ErrProductNotFound
+	}
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return model.Operation{}, ErrProductNotFound
-		}
-
 		return model.Operation{}, fmt.Errorf("create operation: %w", err)
 	}
-
-	return operation, nil
+	return op, nil
 }
 
-func (s *OperationService) GetAll(
-	ctx context.Context,
-) ([]model.Operation, error) {
-	operations, err := s.repo.GetAll(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("get operations: %w", err)
-	}
-
-	return operations, nil
+func (s *OperationService) GetAll(ctx context.Context, f model.OperationFilter) ([]model.Operation, error) {
+	return s.repo.GetAll(ctx, f)
 }

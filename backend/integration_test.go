@@ -121,7 +121,7 @@ func setup(t *testing.T, cfg postgres.Config) *testAPI {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := db.Pool.Exec(ctx,
-		"TRUNCATE operations, products RESTART IDENTITY"); err != nil {
+		"TRUNCATE reservations, operations, products RESTART IDENTITY"); err != nil {
 		t.Fatalf("reset test database: %v", err)
 	}
 

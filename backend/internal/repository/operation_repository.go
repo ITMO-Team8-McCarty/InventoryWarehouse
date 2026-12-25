@@ -9,265 +9,100 @@ import (
 	"inventorywarehouse/internal/model"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
-var ErrInsufficientStock = errors.New("insufficient stock")
 var ErrStatusMismatch = errors.New("status mismatch")
+var ErrInsufficientStock = errors.New("insufficient stock")
 
 type OperationRepository struct {
 	db *postgres.Database
 }
 
 func NewOperationRepository(db *postgres.Database) *OperationRepository {
-	return &OperationRepository{
-		db: db,
-	}
+	return &OperationRepository{db: db}
 }
 
-func (r *OperationRepository) Create(
-	ctx context.Context,
-	productID int64,
-	operationType model.OperationType,
-	quantity *int32,
-	fromStatus *model.ProductStatus,
-	toStatus *model.ProductStatus,
-) (model.Operation, error) {
-	tx, err := r.db.Pool.Begin(ctx)
+func (r *OperationRepository) Create(ctx context.Context, productID int64, kind model.OperationType,
+	quantity *int32, from, to *model.ProductStatus) (model.Operation, error) {
+	var zero model.Operation
+	tx, err := r.db.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return model.Operation{}, fmt.Errorf("begin transaction: %w", err)
+		return zero, err
 	}
 	defer tx.Rollback(context.Background())
-
-	currentStatus, err := lockProduct(ctx, tx, productID)
+	status, err := lockProduct(ctx, tx, productID)
 	if err != nil {
-		return model.Operation{}, fmt.Errorf("lock product: %w", err)
+		return zero, err
 	}
-
-	if operationType == model.OperationTypeOutcome {
+	switch kind {
+	case model.OperationTypeOutcome:
 		if quantity == nil {
-			return model.Operation{}, errors.New("quantity is required")
+			return zero, errors.New("missing quantity")
 		}
-
-		balance, err := getProductBalance(ctx, tx, productID)
-		if err != nil {
-			return model.Operation{}, fmt.Errorf("get product balance: %w", err)
+		if err := checkAvailable(ctx, tx, productID, *quantity); err != nil {
+			return zero, err
 		}
-
-		if int64(*quantity) > balance {
-			return model.Operation{}, fmt.Errorf(
-				"%w: available %d, requested %d",
-				ErrInsufficientStock,
-				balance,
-				*quantity,
-			)
+	case model.OperationTypeMove:
+		if from == nil || to == nil || status != *from || *from == *to {
+			return zero, ErrStatusMismatch
+		}
+		if _, err := tx.Exec(ctx, "UPDATE products SET status=$1 WHERE id=$2", *to, productID); err != nil {
+			return zero, err
 		}
 	}
-
-	if operationType == model.OperationTypeMove {
-		if fromStatus == nil || toStatus == nil {
-			return model.Operation{}, errors.New("statuses are required")
-		}
-
-		if currentStatus != *fromStatus {
-			return model.Operation{}, ErrStatusMismatch
-		}
-
-		err = updateProductStatus(ctx, tx, productID, *toStatus)
-		if err != nil {
-			return model.Operation{}, fmt.Errorf("update product status: %w", err)
-		}
-	}
-
-	operation, err := insertOperation(
-		ctx,
-		tx,
-		productID,
-		operationType,
-		quantity,
-		fromStatus,
-		toStatus,
-	)
+	op, err := scanOperation(tx.QueryRow(ctx, `
+		INSERT INTO operations (product_id, type, quantity, from_status, to_status)
+		VALUES ($1, $2, $3, $4, $5)
+		RETURNING id, product_id, type, quantity, from_status, to_status, created_at
+	`, productID, kind, quantity, from, to), false)
 	if err != nil {
-		return model.Operation{}, err
+		return zero, err
 	}
-
 	if err := tx.Commit(ctx); err != nil {
-		return model.Operation{}, fmt.Errorf("commit transaction: %w", err)
+		return zero, fmt.Errorf("commit operation: %w", err)
 	}
-
-	return operation, nil
+	return op, nil
 }
 
-func lockProduct(
-	ctx context.Context,
-	tx pgx.Tx,
-	productID int64,
-) (model.ProductStatus, error) {
-	var status model.ProductStatus
-
-	err := tx.QueryRow(ctx, `
-        SELECT status
-        FROM products
-        WHERE id = $1
-        FOR UPDATE
-    `, productID).Scan(&status)
-
-	return status, err
-}
-
-func getProductBalance(
-	ctx context.Context,
-	tx pgx.Tx,
-	productID int64,
-) (int64, error) {
-	var balance int64
-
-	err := tx.QueryRow(ctx, `
-		SELECT COALESCE(
-			SUM(
-				CASE
-					WHEN type = 'income' THEN quantity
-					WHEN type = 'outcome' THEN -quantity
-					ELSE 0
-				END
-			), 0
-		)
-		FROM operations
-		WHERE product_id = $1
-	`, productID).Scan(&balance)
-
-	return balance, err
-}
-
-func updateProductStatus(
-	ctx context.Context,
-	tx pgx.Tx,
-	productID int64,
-	status model.ProductStatus,
-) error {
-	_, err := tx.Exec(ctx, `
-		UPDATE products
-		SET status = $1
-		WHERE id = $2
-	`, status, productID)
-
-	return err
-}
-
-func insertOperation(
-	ctx context.Context,
-	tx pgx.Tx,
-	productID int64,
-	operationType model.OperationType,
-	quantity *int32,
-	fromStatus *model.ProductStatus,
-	toStatus *model.ProductStatus,
-) (model.Operation, error) {
-	query := `
-        INSERT INTO operations
-            (product_id, type, quantity, from_status, to_status)
-        VALUES ($1, $2, $3, $4, $5)
-        RETURNING id, product_id, type, quantity,
-                  from_status, to_status, created_at
-    `
-
-	return scanOperation(tx.QueryRow(
-		ctx, query,
-		productID, operationType, quantity,
-		fromStatus, toStatus,
-	))
-}
-
-func (r *OperationRepository) GetByProductID(
-	ctx context.Context,
-	productID int64,
-) ([]model.Operation, error) {
-	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, product_id, type, quantity, from_status, to_status, created_at
-		FROM operations
-		WHERE product_id = $1
-		ORDER BY created_at DESC, id DESC
-	`, productID)
-
+func scanOperation(row pgx.Row, withName bool) (model.Operation, error) {
+	var op model.Operation
+	dest := []any{&op.ID, &op.ProductID, &op.Type, &op.Quantity, &op.FromStatus, &op.ToStatus, &op.CreatedAt}
+	if withName {
+		dest = append(dest, &op.ProductName)
+	}
+	err := row.Scan(dest...)
 	if err != nil {
-		return nil, fmt.Errorf("get product operations: %w", err)
+		return model.Operation{}, fmt.Errorf("scan operation: %w", err)
+	}
+	op.CreatedAt = op.CreatedAt.UTC()
+	return op, nil
+}
+
+func (r *OperationRepository) GetByProductID(ctx context.Context, id int64) ([]model.Operation, error) {
+	return r.GetAll(ctx, model.OperationFilter{ProductID: &id})
+}
+
+func (r *OperationRepository) GetAll(ctx context.Context, f model.OperationFilter) ([]model.Operation, error) {
+	rows, err := r.db.Pool.Query(ctx, `
+		SELECT o.id, o.product_id, o.type, o.quantity, o.from_status, o.to_status, o.created_at, p.name
+		FROM operations o JOIN products p ON p.id=o.product_id
+		WHERE ($1::bigint IS NULL OR o.product_id=$1)
+		  AND strpos(lower(p.name), lower($2::text)) > 0
+		  AND ($5::text IS NULL OR o.type=$5)
+		ORDER BY o.created_at DESC, o.id DESC
+		LIMIT NULLIF($3::bigint, 0) OFFSET $4
+	`, f.ProductID, f.Search, f.Limit, f.Offset, f.Type)
+	if err != nil {
+		return nil, fmt.Errorf("list operations: %w", err)
 	}
 	defer rows.Close()
-
-	return scanOperations(rows)
-}
-
-func (r *OperationRepository) GetAll(
-	ctx context.Context,
-) ([]model.Operation, error) {
-	rows, err := r.db.Pool.Query(ctx, `
-		SELECT id, product_id, type, quantity, from_status, to_status, created_at
-		FROM operations
-		ORDER BY created_at DESC, id DESC
-	`)
-
-	if err != nil {
-		return nil, fmt.Errorf("get operations: %w", err)
-	}
-	defer rows.Close()
-
-	return scanOperations(rows)
-}
-
-func scanOperation(row pgx.Row) (model.Operation, error) {
-	var operation model.Operation
-	var quantity pgtype.Int4
-	var fromStatus pgtype.Text
-	var toStatus pgtype.Text
-
-	err := row.Scan(
-		&operation.ID,
-		&operation.ProductID,
-		&operation.Type,
-		&quantity,
-		&fromStatus,
-		&toStatus,
-		&operation.CreatedAt,
-	)
-	if err != nil {
-		return model.Operation{}, err
-	}
-
-	if quantity.Valid {
-		value := quantity.Int32
-		operation.Quantity = &value
-	}
-
-	if fromStatus.Valid {
-		value := model.ProductStatus(fromStatus.String)
-		operation.FromStatus = &value
-	}
-
-	if toStatus.Valid {
-		value := model.ProductStatus(toStatus.String)
-		operation.ToStatus = &value
-	}
-
-	operation.CreatedAt = operation.CreatedAt.UTC()
-
-	return operation, nil
-}
-
-func scanOperations(rows pgx.Rows) ([]model.Operation, error) {
-	operations := make([]model.Operation, 0)
-
+	items := make([]model.Operation, 0)
 	for rows.Next() {
-		operation, err := scanOperation(rows)
+		op, err := scanOperation(rows, true)
 		if err != nil {
-			return nil, fmt.Errorf("scan operation: %w", err)
+			return nil, err
 		}
-
-		operations = append(operations, operation)
+		items = append(items, op)
 	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate operations: %w", err)
-	}
-	return operations, nil
+	return items, rows.Err()
 }

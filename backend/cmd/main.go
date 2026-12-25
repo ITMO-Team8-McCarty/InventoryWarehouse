@@ -54,6 +54,8 @@ func main() {
 
 	productHandler.RegisterRoutes(mux)
 	operationHandler.RegisterRoutes(mux)
+	mux.Handle("/api/", http.NotFoundHandler())
+	mux.Handle("/", http.FileServer(http.Dir("web/dist")))
 
 	address := fmt.Sprintf("%s:%d", cfg.HttpHost, cfg.HttpPort)
 
