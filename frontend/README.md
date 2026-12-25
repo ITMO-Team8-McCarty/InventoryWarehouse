@@ -1,32 +1,101 @@
-# React + TypeScript + Vite
+# Frontend — ИнвентарьСклад (InventarSklad)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Клиентское веб-приложение системы складского учёта **ИнвентарьСклад**, разработанное на **React**, **TypeScript** и **Vite**. Интерфейс взаимодействует с Go-бэкендом через REST API (спецификация `../openapi.yaml`, версия `1.1.0`).
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 1. Основные возможности интерфейса
 
-## React Compiler
+* **Реестр товаров (`ProductsPage`):**
+  * верхняя KPI-сводка (количество позиций на странице, общий остаток, доступный остаток и позиции с низким остатком `< 5 шт.`);
+  * добавление новых товаров с нулевыми остатками;
+  * сортировка по названию, общему и доступному остатку, а также фильтрация по статусам хранения (`in_stock`, `issued`, `reserved`);
+  * отображение общего остатка (`balance`), количества в резерве (`reserved_quantity`) и доступного остатка (`available`);
+  * серверная пагинация по **10 позиций на странице** (`limit=10`, `offset`, обработка заголовка `X-Has-More`).
+* **Умный поиск (`ProductSearch` + `fuzzyMatch`):**
+  * поиск по подстроке без учёта регистра с синхронизацией query-параметра `?search=` в адресной строке браузера;
+  * подсказки при опечатках (*«Возможно, вы имели в виду...»* на основе расстояния Левенштейна) с подстановкой названия в один клик.
+* **Карточка товара (`ProductDetailsPage`):**
+  * просмотр детальной информации по позиции (ID, общий остаток, резерв, доступное количество, статус, дата создания);
+  * хронологическая история операций по товару;
+  * удаление товара с двухэтапным подтверждением (`DELETE /api/products/{id}`).
+* **Оформление складских операций (`OperationFormsPage`):**
+  * приход (`income`) и списание (`outcome`) с проверкой целых чисел от `1` до `100 000` и запретом списания сверх доступного остатка (`available`);
+  * перемещение (`move`) с передачей текущего (`from_status`) и нового (`to_status`) статусов хранения;
+  * отображение ошибок валидации рядом с полями формы.
+* **Управление резервами (`ReservationsPage`):**
+  * создание резерва на часть доступного остатка (`POST /api/products/{id}/reservations`);
+  * фильтрация резервов по статусам (*Активные*, *Исполненные*, *Отменённые*);
+  * исполнение (`fulfilled`) и отмена (`cancelled`) активных резервов (`PATCH /api/reservations/{id}`).
+* **Журнал операций (`OperationsPage`):**
+  * хронологический список всех операций (новые сверху) с фильтрацией по типу действия;
+  * экспорт отфильтрованного отчёта в формат **CSV** (UTF-8 с BOM для корректного открытия в Excel).
+* **Дизайн и UX:**
+  * светлая и тёмная темы оформления в сине-голубой палитре с сохранением выбора в `localStorage`;
+  * типографика на базе шрифта **Manrope**, всплывающие уведомления (Toast), плавные анимации и адаптивная вёрстка.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the Oxlint configuration
+## 2. Структура каталога `frontend/`
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```text
+frontend/
+├── public/                    # Статические ресурсы (favicon)
+├── src/
+│   ├── api/
+│   │   ├── http.ts            # Базовый HTTP-клиент, обработка ошибок и заголовка X-Has-More
+│   │   ├── operations.ts      # Запросы к журналу операций (GET /api/operations)
+│   │   ├── products.ts        # Запросы для товаров, поиска, карточки, удаления и операций
+│   │   └── reservations.ts    # Запросы для создания, списка и закрытия резервов
+│   ├── components/
+│   │   ├── ProductSearch.tsx  # Строка поиска с очисткой и подсказками при опечатках
+│   │   └── StatusBadge.tsx    # Цветовые индикаторы статусов хранения
+│   ├── pages/
+│   │   ├── OperationFormsPage.tsx # Формы прихода, списания и перемещения товара
+│   │   ├── OperationsPage.tsx     # Общий журнал операций и экспорт в CSV
+│   │   ├── ProductDetailsPage.tsx # Детальная карточка товара и подтверждение удаления
+│   │   ├── ProductsPage.tsx       # Главный экран: KPI, добавление, таблица и пагинация
+│   │   └── ReservationsPage.tsx   # Экран управления резервами товаров
+│   ├── types/
+│   │   └── product.ts         # TypeScript-типы моделей, запросов и пагинации
+│   ├── utils/
+│   │   └── fuzzyMatch.ts      # Алгоритм поиска похожих названий при опечатках
+│   ├── App.tsx                # Корневой компонент: шапка, навигация, темы и Toast
+│   ├── index.css              # CSS-переменные тем, шрифт Manrope и анимации
+│   └── main.tsx               # Точка входа приложения
+├── index.html                 # HTML-шаблон с подключением Google Fonts (Manrope)
+├── package.json               # Зависимости и npm-скрипты
+├── tsconfig.json              # Настройки TypeScript
+└── vite.config.ts             # Настройки сборщика Vite и прокси /api -> localhost:8080
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+---
+
+## 3. Требования и запуск
+
+### Требования
+* **Node.js** версии `20.x` или выше (рекомендуется актуальная LTS) и **npm** `10.x+`.
+* Запущенный backend-сервер на порту `8080` (для работы с реальной БД PostgreSQL).
+
+### Установка зависимостей
+Из каталога `frontend/`:
+```bash
+npm install
+```
+
+### Запуск в режиме разработки
+```bash
+npm run dev
+```
+Приложение откроется по адресу `http://localhost:5173`. Все запросы на `/api/*` автоматически проксируются на `http://localhost:8080` согласно `vite.config.ts`.
+
+Для проверки интерфейса с мобильного устройства в одной Wi-Fi сети:
+```bash
+npm run dev -- --host
+```
+
+### Сборка production-версии
+```bash
+npm run build
+```
+Готовые статические файлы собираются в каталог `frontend/dist` (используется backend-сервером для раздачи статики в production-режиме).
