@@ -8,6 +8,10 @@ import {
 } from '../api/products';
 import { StatusBadge } from '../components/StatusBadge';
 
+interface OperationFormsPageProps {
+  onNotify?: (message: string, type?: 'success' | 'error') => void;
+}
+
 const STATUS_LABELS: Record<ProductStatus, string> = {
   in_stock: 'В наличии',
   issued: 'Выдан',
@@ -20,7 +24,7 @@ const TAB_TITLES: Record<OperationType, string> = {
   move: 'Перемещение товара',
 };
 
-export function OperationFormsPage() {
+export function OperationFormsPage({ onNotify }: OperationFormsPageProps) {
   const [activeOperation, setActiveOperation] = useState<OperationType>('income');
   const [products, setProducts] = useState<Product[]>([]);
   const [statuses, setStatuses] = useState<ProductStatus[]>(['in_stock', 'issued', 'reserved']);
@@ -48,12 +52,17 @@ export function OperationFormsPage() {
   }, []);
 
   const selectedProduct = products.find((p) => p.id === Number(selectedProductId)) || null;
-  
-    const handleSwitchOperation = (type: OperationType) => {
+
+  const handleSwitchOperation = (type: OperationType) => {
     setActiveOperation(type);
     setFieldErrors({});
     setGeneralError('');
     setSuccessMessage('');
+
+    if (selectedProduct && type === 'move') {
+      const nextStatus = statuses.find((s) => s !== selectedProduct.status);
+      if (nextStatus) setToStatus(nextStatus);
+    }
   };
 
   const handleProductChange = (newId: string) => {
@@ -65,9 +74,7 @@ export function OperationFormsPage() {
     const found = products.find((p) => p.id === Number(newId));
     if (found && activeOperation === 'move') {
       const nextStatus = statuses.find((s) => s !== found.status);
-      if (nextStatus) {
-        setToStatus(nextStatus);
-      }
+      if (nextStatus) setToStatus(nextStatus);
     }
   };
 
@@ -85,9 +92,9 @@ export function OperationFormsPage() {
       } else if (
         activeOperation === 'outcome' &&
         selectedProduct &&
-        num > selectedProduct.balance
+        num > selectedProduct.available
       ) {
-        errors.quantity = `Нельзя списать больше текущего остатка (${selectedProduct.balance} шт.)`;
+        errors.quantity = `Нельзя списать больше доступного остатка (${selectedProduct.available} шт.)`;
       }
     }
 
@@ -108,15 +115,14 @@ export function OperationFormsPage() {
     setGeneralError('');
     setSuccessMessage('');
 
-    if (!validateForm() || !selectedProduct) {
-      return;
-    }
+    if (!validateForm() || !selectedProduct) return;
 
     setIsSubmitting(true);
     try {
       if (activeOperation === 'move') {
         await createProductOperation(selectedProduct.id, {
           type: 'move',
+          from_status: selectedProduct.status,
           to_status: toStatus,
         });
       } else {
@@ -130,13 +136,12 @@ export function OperationFormsPage() {
       setQuantityInput('');
       setFieldErrors({});
       setSuccessMessage(`Операция «${TAB_TITLES[activeOperation]}» успешно выполнена!`);
+      onNotify?.(`Операция «${TAB_TITLES[activeOperation]}» выполнена`, 'success');
     } catch (err) {
       if (err instanceof ApiValidationError) {
         setGeneralError(err.message);
         const mapped: Record<string, string> = {};
-        for (const item of err.fields) {
-          mapped[item.field] = item.message;
-        }
+        for (const item of err.fields) mapped[item.field] = item.message;
         setFieldErrors(mapped);
       } else {
         setGeneralError('Не удалось выполнить операцию. Попробуйте еще раз.');
@@ -145,15 +150,14 @@ export function OperationFormsPage() {
       setIsSubmitting(false);
     }
   };
-
     return (
     <div>
       <div style={{ marginBottom: '20px' }}>
-        <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', color: '#1f2937' }}>
+        <h2 style={{ margin: '0 0 6px 0', color: 'var(--text-primary)' }}>
           Оформление складских операций
         </h2>
-        <p style={{ margin: 0, fontSize: '14px', color: '#6b7280' }}>
-          Выберите тип действия, укажите товар и заполните параметры операции
+        <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
+          Выберите тип действия, укажите товар и заполните параметры операции (лимит: до 100 000 шт.)
         </p>
       </div>
 
@@ -168,12 +172,12 @@ export function OperationFormsPage() {
               style={{
                 padding: '10px 18px',
                 fontSize: '14px',
-                fontWeight: 500,
-                borderRadius: '6px',
+                fontWeight: 600,
+                borderRadius: '8px',
                 border: '1px solid',
-                borderColor: isActive ? '#2563eb' : '#d1d5db',
-                backgroundColor: isActive ? '#2563eb' : '#f9fafb',
-                color: isActive ? '#ffffff' : '#1f2937',
+                borderColor: isActive ? 'var(--accent)' : 'var(--border-color)',
+                backgroundColor: isActive ? 'var(--accent)' : 'var(--bg-subtle)',
+                color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
                 cursor: 'pointer',
               }}
             >
@@ -188,19 +192,19 @@ export function OperationFormsPage() {
         style={{
           maxWidth: '520px',
           padding: '24px',
-          backgroundColor: '#f9fafb',
-          border: '1px solid #e5e7eb',
-          borderRadius: '8px',
+          backgroundColor: 'var(--bg-subtle)',
+          border: '1px solid var(--border-color)',
+          borderRadius: '12px',
         }}
       >
-        <h3 style={{ marginTop: 0, marginBottom: '18px', fontSize: '18px', color: '#111827' }}>
+        <h3 style={{ marginTop: 0, marginBottom: '18px', fontSize: '18px', color: 'var(--text-primary)' }}>
           {TAB_TITLES[activeOperation]}
         </h3>
 
         <div style={{ marginBottom: '16px' }}>
           <label
             htmlFor="product-select"
-            style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: '#374151' }}
+            style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: 'var(--text-secondary)' }}
           >
             Товар
           </label>
@@ -212,22 +216,23 @@ export function OperationFormsPage() {
               width: '100%',
               padding: '10px 12px',
               fontSize: '15px',
-              borderRadius: '6px',
+              borderRadius: '8px',
               border: '1px solid',
-              borderColor: fieldErrors.product ? '#dc2626' : '#d1d5db',
-              backgroundColor: '#ffffff',
-              color: '#111827',
+              borderColor: fieldErrors.product ? 'var(--danger)' : 'var(--border-color)',
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--text-primary)',
+              outline: 'none',
             }}
           >
             <option value="">-- Выберите товар --</option>
             {products.map((product) => (
               <option key={product.id} value={product.id}>
-                {product.name} (остаток: {product.balance} шт.)
+                {product.name} (доступно: {product.available} из {product.balance} шт.)
               </option>
             ))}
           </select>
           {fieldErrors.product && (
-            <div style={{ color: '#dc2626', fontSize: '13px', marginTop: '4px' }}>
+            <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '4px' }}>
               {fieldErrors.product}
             </div>
           )}
@@ -238,10 +243,10 @@ export function OperationFormsPage() {
             style={{
               padding: '12px 14px',
               marginBottom: '16px',
-              backgroundColor: '#ffffff',
-              border: '1px solid #e5e7eb',
-              borderRadius: '6px',
-              fontSize: '14px',
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '8px',
+              fontSize: '13px',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
@@ -249,12 +254,12 @@ export function OperationFormsPage() {
               gap: '8px',
             }}
           >
-            <span style={{ color: '#4b5563' }}>
-              Текущий остаток: <strong style={{ color: '#111827' }}>{selectedProduct.balance} шт.</strong>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              Всего: <strong style={{ color: 'var(--text-primary)' }}>{selectedProduct.balance}</strong> ·
+              В резерве: <strong style={{ color: 'var(--warning)' }}>{selectedProduct.reserved_quantity}</strong> ·
+              Доступно: <strong style={{ color: 'var(--success)' }}>{selectedProduct.available} шт.</strong>
             </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#4b5563' }}>
-              Статус: <StatusBadge status={selectedProduct.status} />
-            </span>
+            <StatusBadge status={selectedProduct.status} />
           </div>
         )}
 
@@ -262,7 +267,7 @@ export function OperationFormsPage() {
           <div style={{ marginBottom: '20px' }}>
             <label
               htmlFor="status-select"
-              style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: '#374151' }}
+              style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: 'var(--text-secondary)' }}
             >
               Новый статус хранения
             </label>
@@ -277,11 +282,12 @@ export function OperationFormsPage() {
                 width: '100%',
                 padding: '10px 12px',
                 fontSize: '15px',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 border: '1px solid',
-                borderColor: fieldErrors.to_status ? '#dc2626' : '#d1d5db',
-                backgroundColor: '#ffffff',
-                color: '#111827',
+                borderColor: fieldErrors.to_status ? 'var(--danger)' : 'var(--border-color)',
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--text-primary)',
+                outline: 'none',
               }}
             >
               {statuses.map((st) => (
@@ -296,7 +302,7 @@ export function OperationFormsPage() {
               ))}
             </select>
             {fieldErrors.to_status && (
-              <div style={{ color: '#dc2626', fontSize: '13px', marginTop: '4px' }}>
+              <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '4px' }}>
                 {fieldErrors.to_status}
               </div>
             )}
@@ -305,9 +311,9 @@ export function OperationFormsPage() {
           <div style={{ marginBottom: '20px' }}>
             <label
               htmlFor="quantity-input"
-              style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: '#374151' }}
+              style={{ display: 'block', marginBottom: '6px', fontSize: '14px', color: 'var(--text-secondary)' }}
             >
-              Количество (шт.)
+              Количество (шт., от 1 до 100 000)
             </label>
             <input
               id="quantity-input"
@@ -323,18 +329,18 @@ export function OperationFormsPage() {
               placeholder="Введите целое число от 1 до 100 000"
               style={{
                 width: '100%',
-                boxSizing: 'border-box',
                 padding: '10px 12px',
                 fontSize: '15px',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 border: '1px solid',
-                borderColor: fieldErrors.quantity ? '#dc2626' : '#d1d5db',
-                backgroundColor: '#ffffff',
-                color: '#111827',
+                borderColor: fieldErrors.quantity ? 'var(--danger)' : 'var(--border-color)',
+                backgroundColor: 'var(--bg-card)',
+                color: 'var(--text-primary)',
+                outline: 'none',
               }}
             />
             {fieldErrors.quantity && (
-              <div style={{ color: '#dc2626', fontSize: '13px', marginTop: '4px' }}>
+              <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '4px' }}>
                 {fieldErrors.quantity}
               </div>
             )}
@@ -346,10 +352,10 @@ export function OperationFormsPage() {
             style={{
               padding: '12px',
               marginBottom: '16px',
-              backgroundColor: '#fef2f2',
-              border: '1px solid #fecaca',
-              borderRadius: '6px',
-              color: '#b91c1c',
+              backgroundColor: 'var(--danger-soft)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '8px',
+              color: 'var(--danger)',
               fontSize: '14px',
             }}
           >
@@ -362,10 +368,10 @@ export function OperationFormsPage() {
             style={{
               padding: '12px',
               marginBottom: '16px',
-              backgroundColor: '#f0fdf4',
-              border: '1px solid #bbf7d0',
-              borderRadius: '6px',
-              color: '#15803d',
+              backgroundColor: 'var(--success-soft)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '8px',
+              color: 'var(--success)',
               fontSize: '14px',
             }}
           >
@@ -380,12 +386,13 @@ export function OperationFormsPage() {
             width: '100%',
             padding: '12px 16px',
             fontSize: '15px',
-            fontWeight: 500,
-            backgroundColor: isSubmitting ? '#93c5fd' : '#2563eb',
-            color: '#ffffff',
+            fontWeight: 600,
+            backgroundColor: 'var(--accent)',
+            color: 'var(--accent-text)',
             border: 'none',
-            borderRadius: '6px',
+            borderRadius: '8px',
             cursor: isSubmitting ? 'not-allowed' : 'pointer',
+            opacity: isSubmitting ? 0.7 : 1,
           }}
         >
           {isSubmitting ? 'Выполнение...' : `Подтвердить: ${TAB_TITLES[activeOperation]}`}

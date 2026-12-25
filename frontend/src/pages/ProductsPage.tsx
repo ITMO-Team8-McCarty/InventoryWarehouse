@@ -1,23 +1,20 @@
-feat/blue-theme-and-search
 import { useEffect, useMemo, useState } from 'react';
 import type { Product, ProductStatus } from '../types/product';
-import { useEffect, useState } from 'react';
-import type { Product } from '../types/product';
-main
-import { ApiValidationError, createProduct, searchProducts } from '../api/products';
+import { ApiValidationError, createProduct, getProducts } from '../api/products';
 import { ProductSearch } from '../components/ProductSearch';
 import { StatusBadge } from '../components/StatusBadge';
 import { findClosestProductName } from '../utils/fuzzyMatch';
 
 interface ProductsPageProps {
   onSelectProduct: (productId: number) => void;
-feat/blue-theme-and-search
   onNotify?: (message: string, type?: 'success' | 'error') => void;
 }
 
 type StatusFilter = 'all' | ProductStatus;
-type SortField = 'name' | 'balance';
+type SortField = 'name' | 'balance' | 'available';
 type SortOrder = 'asc' | 'desc';
+
+const PAGE_LIMIT = 10;
 
 export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
   const [searchQuery, setSearchQuery] = useState(() => {
@@ -25,14 +22,16 @@ export function ProductsPage({ onSelectProduct, onNotify }: ProductsPageProps) {
     return params.get('search') || '';
   });
 
-}
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
-export function ProductsPage({ onSelectProduct }: ProductsPageProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-main
   const [products, setProducts] = useState<Product[]>([]);
   const [allProductNames, setAllProductNames] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [sortField, setSortField] = useState<SortField>('name');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
 
   const [newProductName, setNewProductName] = useState('');
   const [createError, setCreateError] = useState('');
@@ -49,38 +48,58 @@ main
     window.history.replaceState({}, '', url.toString());
   }, [searchQuery]);
 
-  const loadProducts = async (query: string) => {
+  const handleSearchChange = (newValue: string) => {
+    setSearchQuery(newValue);
+    setPage(1);
+  };
+
+  const loadProducts = async (query: string, currentPage: number) => {
     setIsLoading(true);
-    const [result, fullList] = await Promise.all([
-      searchProducts(query),
-      query.trim() ? searchProducts('') : Promise.resolve(null),
-    ]);
-    setProducts(result);
-    setAllProductNames((fullList ?? result).map((p) => p.name));
-    setIsLoading(false);
+    try {
+      const offset = (currentPage - 1) * PAGE_LIMIT;
+      const [pagedData, fullListData] = await Promise.all([
+        getProducts({ search: query.trim() || undefined, limit: PAGE_LIMIT, offset }),
+        query.trim() ? getProducts({}) : Promise.resolve(null),
+      ]);
+      setProducts(pagedData.items);
+      setHasMore(pagedData.hasMore);
+      setAllProductNames((fullListData ? fullListData.items : pagedData.items).map((p) => p.name));
+    } catch {
+      onNotify?.('Не удалось загрузить товары', 'error');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
     let isCancelled = false;
     setIsLoading(true);
 
+    const offset = (page - 1) * PAGE_LIMIT;
     Promise.all([
-      searchProducts(searchQuery),
-      searchQuery.trim() ? searchProducts('') : Promise.resolve(null),
-    ]).then(([result, fullList]) => {
-      if (!isCancelled) {
-        setProducts(result);
-        setAllProductNames((fullList ?? result).map((p) => p.name));
-        setIsLoading(false);
-      }
-    });
+      getProducts({ search: searchQuery.trim() || undefined, limit: PAGE_LIMIT, offset }),
+      searchQuery.trim() ? getProducts({}) : Promise.resolve(null),
+    ])
+      .then(([pagedData, fullListData]) => {
+        if (!isCancelled) {
+          setProducts(pagedData.items);
+          setHasMore(pagedData.hasMore);
+          setAllProductNames((fullListData ? fullListData.items : pagedData.items).map((p) => p.name));
+          setIsLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setIsLoading(false);
+          onNotify?.('Ошибка загрузки списка товаров', 'error');
+        }
+      });
 
     return () => {
       isCancelled = true;
     };
-  }, [searchQuery]);
+  }, [searchQuery, page]);
 
-feat/blue-theme-and-search
   const searchSuggestion = useMemo(() => {
     if (isLoading || products.length > 0 || !searchQuery.trim()) {
       return null;
@@ -91,9 +110,9 @@ feat/blue-theme-and-search
   const stats = useMemo(() => {
     const totalPositions = products.length;
     const totalUnits = products.reduce((sum, p) => sum + p.balance, 0);
-    const inStockCount = products.filter((p) => p.status === 'in_stock').length;
-    const lowStockCount = products.filter((p) => p.balance < 5).length;
-    return { totalPositions, totalUnits, inStockCount, lowStockCount };
+    const totalAvailable = products.reduce((sum, p) => sum + p.available, 0);
+    const lowStockCount = products.filter((p) => p.available < 5).length;
+    return { totalPositions, totalUnits, totalAvailable, lowStockCount };
   }, [products]);
 
   const filteredAndSortedProducts = useMemo(() => {
@@ -106,6 +125,9 @@ feat/blue-theme-and-search
       if (sortField === 'name') {
         const cmp = a.name.localeCompare(b.name, 'ru');
         return sortOrder === 'asc' ? cmp : -cmp;
+      }
+      if (sortField === 'available') {
+        return sortOrder === 'asc' ? a.available - b.available : b.available - a.available;
       }
       return sortOrder === 'asc' ? a.balance - b.balance : b.balance - a.balance;
     });
@@ -120,7 +142,6 @@ feat/blue-theme-and-search
     }
   };
 
-main
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError('');
@@ -138,22 +159,22 @@ main
     setIsCreating(true);
     try {
       await createProduct(trimmed);
+      onNotify?.(`Товар «${trimmed}» добавлен на склад`, 'success');
       setNewProductName('');
-      await loadProducts(searchQuery);
+      await loadProducts(searchQuery, page);
     } catch (err) {
       if (err instanceof ApiValidationError) {
         setCreateError(err.fields[0]?.message || err.message);
       } else {
-        setCreateError('Ошибка при создании товара. Проверьте, запущен ли сервер.');
+        setCreateError('Ошибка при создании товара. Проверьте соединение с сервером.');
       }
     } finally {
       setIsCreating(false);
     }
   };
-feat/blue-theme-and-search
     const kpiCards = [
     {
-      label: 'Всего наименований',
+      label: 'Позиций на странице',
       value: `${stats.totalPositions} поз.`,
       accent: 'var(--accent)',
       bg: 'var(--accent-soft)',
@@ -162,19 +183,19 @@ feat/blue-theme-and-search
     {
       label: 'Общий остаток',
       value: `${stats.totalUnits} шт.`,
-      accent: 'var(--success)',
-      bg: 'var(--success-soft)',
+      accent: 'var(--text-primary)',
+      bg: 'var(--bg-card)',
       icon: '📊',
     },
     {
-      label: 'В наличии',
-      value: `${stats.inStockCount} поз.`,
-      accent: 'var(--accent)',
-      bg: 'var(--accent-soft)',
+      label: 'Доступно к выдаче',
+      value: `${stats.totalAvailable} шт.`,
+      accent: 'var(--success)',
+      bg: 'var(--success-soft)',
       icon: '✅',
     },
     {
-      label: 'Низкий остаток (< 5)',
+      label: 'Низкий доступный (< 5)',
       value: `${stats.lowStockCount} поз.`,
       accent: stats.lowStockCount > 0 ? 'var(--warning)' : 'var(--text-muted)',
       bg: stats.lowStockCount > 0 ? 'var(--warning-soft)' : 'var(--bg-subtle)',
@@ -200,17 +221,15 @@ feat/blue-theme-and-search
       count: products.filter((p) => p.status === 'issued').length,
     },
   ];
-main
 
   return (
     <div>
-      <div style={{ marginBottom: '20px' }}>
-        <h2 style={{ margin: '0 0 6px 0', fontSize: '22px', color: '#1f2937' }}>
-          Список товаров на складе
+      <div style={{ marginBottom: '22px' }}>
+        <h2 style={{ margin: '0 0 6px 0', fontWeight: 700 }}>
+          Управление товарами склада
         </h2>
-feat/blue-theme-and-search
         <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)' }}>
-          Отслеживайте остатки, фильтруйте по статусам или нажмите на товар для просмотра карточки
+          Нажмите на товар для просмотра карточки и истории операций (по {PAGE_LIMIT} позиций на странице)
         </p>
       </div>
 
@@ -263,22 +282,17 @@ feat/blue-theme-and-search
         ))}
       </div>
 
-        <p style={{ margin: 0, fontSize: '14px', color: '#6b7280' }}>
-          Нажмите на название товара, чтобы открыть его карточку и историю операций
-        </p>
-      </div>
-      main
       <form
         onSubmit={handleCreateProduct}
         style={{
           marginBottom: '20px',
-          padding: '16px',
-          backgroundColor: '#f9fafb',
-          border: '1px solid #e5e7eb',
-          borderRadius: '8px',
+          padding: '14px 16px',
+          backgroundColor: 'var(--bg-subtle)',
+          border: '1px solid var(--border-color)',
+          borderRadius: '10px',
         }}
       >
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <input
             type="text"
             value={newProductName}
@@ -286,17 +300,18 @@ feat/blue-theme-and-search
               setNewProductName(e.target.value);
               setCreateError('');
             }}
-            placeholder="Название нового товара (например, Стол письменный)"
+            placeholder="Новый товар (например, Монитор Dell 27)"
             style={{
               flex: 1,
               minWidth: '220px',
               padding: '10px 14px',
-              fontSize: '15px',
+              fontSize: '14px',
               border: '1px solid',
-              borderColor: createError ? '#dc2626' : '#d1d5db',
-              borderRadius: '6px',
-              backgroundColor: '#ffffff',
-              color: '#111827',
+              borderColor: createError ? 'var(--danger)' : 'var(--border-color)',
+              borderRadius: '8px',
+              backgroundColor: 'var(--bg-card)',
+              color: 'var(--text-primary)',
+              outline: 'none',
             }}
           />
           <button
@@ -305,12 +320,13 @@ feat/blue-theme-and-search
             style={{
               padding: '10px 18px',
               fontSize: '14px',
-              fontWeight: 500,
-              backgroundColor: isCreating ? '#93c5fd' : '#2563eb',
-              color: '#ffffff',
+              fontWeight: 600,
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-text)',
               border: 'none',
-              borderRadius: '6px',
+              borderRadius: '8px',
               cursor: isCreating ? 'not-allowed' : 'pointer',
+              opacity: isCreating ? 0.7 : 1,
               whiteSpace: 'nowrap',
             }}
           >
@@ -318,13 +334,12 @@ feat/blue-theme-and-search
           </button>
         </div>
         {createError && (
-          <div style={{ color: '#dc2626', fontSize: '13px', marginTop: '6px' }}>
+          <div style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '6px' }}>
             {createError}
           </div>
         )}
       </form>
 
-feat/blue-theme-and-search
       <div
         style={{
           display: 'flex',
@@ -337,9 +352,9 @@ feat/blue-theme-and-search
       >
         <ProductSearch
           value={searchQuery}
-          onChange={setSearchQuery}
+          onChange={handleSearchChange}
           suggestion={searchSuggestion}
-          onSelectSuggestion={(name) => setSearchQuery(name)}
+          onSelectSuggestion={(name) => handleSearchChange(name)}
         />
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -373,46 +388,96 @@ feat/blue-theme-and-search
           Загрузка списка товаров...
         </p>
       ) : filteredAndSortedProducts.length === 0 ? (
-
-      <ProductSearch value={searchQuery} onChange={setSearchQuery} />
-
-      {isLoading ? (
-        <p style={{ color: '#6b7280', padding: '20px 0' }}>Загрузка списка товаров...</p>
-      ) : products.length === 0 ? (
-        main
         <div
           style={{
-            padding: '32px 20px',
+            padding: '36px 20px',
             textAlign: 'center',
-            backgroundColor: '#f9fafb',
-            border: '1px solid #e5e7eb',
-            borderRadius: '8px',
-            color: '#4b5563',
+            backgroundColor: 'var(--bg-subtle)',
+            border: '1px solid var(--border-color)',
+            borderRadius: '10px',
+            color: 'var(--text-secondary)',
           }}
         >
-          {searchQuery.trim()
-            ? `По запросу «${searchQuery.trim()}» товары не найдены`
+          {searchQuery.trim() || statusFilter !== 'all'
+            ? 'По выбранным фильтрам товары не найдены'
             : 'Список товаров пока пуст. Добавьте первый товар через форму выше.'}
         </div>
       ) : (
         <div
           style={{
             overflowX: 'auto',
-            border: '1px solid #e5e7eb',
-            borderRadius: '8px',
-            backgroundColor: '#ffffff',
+            border: '1px solid var(--border-color)',
+            borderRadius: '10px',
+            backgroundColor: 'var(--bg-card)',
           }}
         >
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #e5e7eb', backgroundColor: '#f9fafb' }}>
-                <th style={{ padding: '14px 16px', fontSize: '13px', color: '#4b5563' }}>
-                  Название товара
+              <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--bg-subtle)' }}>
+                <th
+                  onClick={() => toggleSort('name')}
+                  style={{
+                    padding: '13px 16px',
+                    fontSize: '12px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  Название товара {sortField === 'name' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
                 </th>
-                <th style={{ padding: '14px 16px', fontSize: '13px', color: '#4b5563' }}>
-                  Статус хранения
+                <th
+                  style={{
+                    padding: '13px 16px',
+                    fontSize: '12px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  Статус
                 </th>
-feat/blue-theme-and-search
+                <th
+                  onClick={() => toggleSort('balance')}
+                  style={{
+                    padding: '13px 16px',
+                    fontSize: '12px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  Остаток {sortField === 'balance' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
+                  style={{
+                    padding: '13px 16px',
+                    fontSize: '12px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  В резерве
+                </th>
+                <th
+                  onClick={() => toggleSort('available')}
+                  style={{
+                    padding: '13px 16px',
+                    fontSize: '12px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  Доступно {sortField === 'available' ? (sortOrder === 'asc' ? '↑' : '↓') : ''}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -425,34 +490,13 @@ feat/blue-theme-and-search
                     borderBottom: '1px solid var(--border-color)',
                     cursor: 'pointer',
                     animationDelay: `${Math.min(index * 30, 300)}ms`,
-
-                <th style={{ padding: '14px 16px', fontSize: '13px', color: '#4b5563' }}>
-                  Текущий остаток
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((product) => (
-                <tr
-                  key={product.id}
-                  onClick={() => onSelectProduct(product.id)}
-                  style={{
-                    borderBottom: '1px solid #f3f4f6',
-                    cursor: 'pointer',
-                    transition: 'background-color 0.15s',
-                    main
                   }}
                 >
                   <td
                     style={{
                       padding: '14px 16px',
-feat/blue-theme-and-search
                       color: 'var(--accent)',
                       fontWeight: 600,
-
-                      color: '#2563eb',
-                      fontWeight: 500,
-                      main
                     }}
                   >
                     {product.name}
@@ -460,11 +504,16 @@ feat/blue-theme-and-search
                   <td style={{ padding: '14px 16px' }}>
                     <StatusBadge status={product.status} />
                   </td>
-feat/blue-theme-and-search
+                  <td style={{ padding: '14px 16px', fontWeight: 600 }}>
+                    {product.balance} шт.
+                  </td>
+                  <td style={{ padding: '14px 16px', color: 'var(--warning)', fontWeight: 600 }}>
+                    {product.reserved_quantity} шт.
+                  </td>
                   <td style={{ padding: '14px 16px', fontWeight: 600 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span>{product.balance} шт.</span>
-                      {product.balance === 0 ? (
+                      <span style={{ color: 'var(--success)' }}>{product.available} шт.</span>
+                      {product.available === 0 ? (
                         <span
                           style={{
                             fontSize: '11px',
@@ -474,9 +523,9 @@ feat/blue-theme-and-search
                             color: 'var(--danger)',
                           }}
                         >
-                          Нет на складе
+                          Нет доступных
                         </span>
-                      ) : product.balance < 5 ? (
+                      ) : product.available < 5 ? (
                         <span
                           style={{
                             fontSize: '11px',
@@ -490,10 +539,6 @@ feat/blue-theme-and-search
                         </span>
                       ) : null}
                     </div>
-
-                  <td style={{ padding: '14px 16px', color: '#111827', fontWeight: 500 }}>
-                    {product.balance} шт.
-main
                   </td>
                 </tr>
               ))}
@@ -501,6 +546,62 @@ main
           </table>
         </div>
       )}
+
+      {/* Панель серверной пагинации */}
+      <div
+        style={{
+          marginTop: '18px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px',
+        }}
+      >
+        <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+          Страница <strong>{page}</strong> (показано {filteredAndSortedProducts.length} из макс. {PAGE_LIMIT} на странице)
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            type="button"
+            disabled={page <= 1 || isLoading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            style={{
+              padding: '8px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              backgroundColor: 'var(--bg-subtle)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '8px',
+              cursor: page <= 1 || isLoading ? 'not-allowed' : 'pointer',
+              opacity: page <= 1 || isLoading ? 0.5 : 1,
+            }}
+          >
+            ← Назад
+          </button>
+
+          <button
+            type="button"
+            disabled={!hasMore || isLoading}
+            onClick={() => setPage((p) => p + 1)}
+            style={{
+              padding: '8px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              backgroundColor: 'var(--bg-subtle)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '8px',
+              cursor: !hasMore || isLoading ? 'not-allowed' : 'pointer',
+              opacity: !hasMore || isLoading ? 0.5 : 1,
+            }}
+          >
+            Вперёд →
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
